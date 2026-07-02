@@ -13,23 +13,30 @@ METADATA_FILE="$INSTALL_DIR/tpchgen-cli.json"
 REPO_URL="https://github.com/TomAugspurger/tpchgen-rs.git"
 REPO_BRANCH="tom/upstream-staging"
 IMAGE_NAME="tpchgen-cli-builder"
+REGISTRY_IMAGE="ghcr.io/rapidsai/velox-testing-images:tpchgen-cli"
+PUSH=false
 
 usage() {
     cat <<'EOF'
 Install tpchgen-cli from a tpchgen-rs git repository via Docker.
 
 USAGE:
-    install_tpchgen_cli.sh [--repo-url URL] [--repo-branch BRANCH]
+    install_tpchgen_cli.sh [--repo-url URL] [--repo-branch BRANCH] [--push]
 
 OPTIONS:
     --repo-url URL       Git repository URL (default: TomAugspurger/tpchgen-rs)
     --repo-branch NAME   Branch to build (default: tom/upstream-staging)
+    --push               Push the builder image to the registry
     --help               Show this help
 EOF
 }
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --push)
+            PUSH=true
+            shift
+            ;;
         --repo-url)
             REPO_URL="$2"
             shift 2
@@ -68,10 +75,18 @@ CONTAINER_ID=$(docker create "$IMAGE_NAME")
 mkdir -p "$INSTALL_BIN_DIR"
 docker cp "$CONTAINER_ID:/usr/local/bin/tpchgen-cli" "$INSTALL_BIN_DIR/tpchgen-cli"
 chmod +x "$INSTALL_BIN_DIR/tpchgen-cli"
-
-echo "Cleaning up..."
 docker rm "$CONTAINER_ID"
-docker rmi "$IMAGE_NAME"
+
+if [[ "$PUSH" == true ]]; then
+    echo "Tagging image as $REGISTRY_IMAGE..."
+    docker tag "$IMAGE_NAME" "$REGISTRY_IMAGE"
+    docker rmi "$IMAGE_NAME"
+    echo "Pushing $REGISTRY_IMAGE..."
+    docker push "$REGISTRY_IMAGE"
+else
+    echo "Cleaning up..."
+    docker rmi "$IMAGE_NAME"
+fi
 
 # Record which repo, branch and commit this binary was built from, so a
 # generated dataset can be traced back to its generator.
