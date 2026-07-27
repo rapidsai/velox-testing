@@ -42,6 +42,23 @@ def _record_reset_layers(request, layers):
     setattr(request.session, CACHE_RESET_LAYERS, getattr(request.session, CACHE_RESET_LAYERS, set()) | layers)
 
 
+def _session_properties_from_env():
+    raw = os.environ.get("PRESTO_SESSION_PROPERTIES", "").strip()
+    if not raw:
+        return None
+
+    properties = {}
+    for entry in raw.split(";"):
+        entry = entry.strip()
+        if not entry:
+            continue
+        if "=" not in entry:
+            raise ValueError(f"Invalid PRESTO_SESSION_PROPERTIES entry: {entry!r}")
+        key, value = entry.split("=", 1)
+        properties[key.strip()] = value.strip()
+    return properties
+
+
 def write_query_result(cursor, output_dir, query_id):
     rows = cursor.fetchall()
     columns = [description[0] for description in cursor.description]
@@ -154,7 +171,14 @@ def presto_cursor(request):
     port = request.config.getoption("--port")
     user = request.config.getoption("--user")
     schema = request.config.getoption("--schema-name")
-    conn = prestodb.dbapi.connect(host=hostname, port=port, user=user, catalog="hive", schema=schema)
+    conn = prestodb.dbapi.connect(
+        host=hostname,
+        port=port,
+        user=user,
+        catalog="hive",
+        schema=schema,
+        session_properties=_session_properties_from_env(),
+    )
     return conn.cursor()
 
 
@@ -206,7 +230,8 @@ def benchmark_query(request, presto_cursor, benchmark_queries, benchmark_result_
                 _record_reset_layers(request, cold_run_reset(hostname, port, connector_id, skip_drop_cache))
                 setattr(request.session, _LUKEWARM_RESET_DONE, True)
             if profile:
-                # Base path without .nsys-rep extension: {dir}/{query_id}
+                # Combined mode: one profiler session wraps the whole iteration loop.
+                # Base path (without a backend-specific extension): {dir}/{query_id}
                 profile_output_file_path = f"{profile_output_dir_path.absolute()}/{query_id}"
                 start_profiler(profile_script_path, profile_output_file_path)
             result = []
@@ -246,23 +271,26 @@ def benchmark_query(request, presto_cursor, benchmark_queries, benchmark_result_
                     if iteration_num == 0:
                         write_query_result(cursor, bench_output_dir, query_id)
 
-                # Collect metrics after each query iteration if enabled
-                if metrics:
-                    presto_query_id = cursor._query.query_id
-                    if presto_query_id:
-                        collect_metrics(
-                            query_id=presto_query_id,
-                            query_name=str(query_id),
-                            hostname=hostname,
-                            port=port,
-                            output_dir=bench_output_dir,
-                        )
-
                 if scratch_table is not None:
                     presto_cursor.execute(
                         f"DROP TABLE IF EXISTS {ctas_results.catalog}.{ctas_results.schema}.{scratch_table}"
                     ).fetchall()
                     scratch_table = None
+
+            # Keep post-query REST collection outside a per-iteration
+            # profiler interval. Otherwise CPU samples after query
+            # completion describe metrics collection and worker idling,
+            # rather than the engine work the profile is meant to measure.
+            if metrics:
+                presto_query_id = cursor._query.query_id
+                if presto_query_id:
+                    collect_metrics(
+                        query_id=presto_query_id,
+                        query_name=str(query_id),
+                        hostname=hostname,
+                        port=port,
+                        output_dir=bench_output_dir,
+                    )
             raw_times_dict[query_id] = result
         except Exception as e:
             error_type = getattr(e, "error_type", type(e).__name__)
