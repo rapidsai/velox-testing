@@ -99,6 +99,7 @@ class BenchmarkMetadata:
     velox_branch: str | None = None
     velox_repo: str | None = None
     data_dir: str | None = None
+    session_properties: dict | None = None
 
     @classmethod
     def from_parsed(cls, raw: dict) -> "BenchmarkMetadata":
