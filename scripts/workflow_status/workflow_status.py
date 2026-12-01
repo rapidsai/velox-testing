@@ -13,6 +13,7 @@ the report to Slack via ``--slack``.
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -24,6 +25,7 @@ from lib.formatting import (
     EMOJI_HOURGLASS,
     OutputBuffer,
     build_job_table,
+    build_run_summary,
     format_failure_detail,
     status_emoji,
 )
@@ -39,7 +41,7 @@ from lib.similarity import (
     error_similarity,
     group_similar_blocks,
 )
-from lib.slack import build_payload, send_webhook
+from lib.slack import build_report, send_report
 from lib.upstream import classify_repos, find_related_github_items
 
 # ---------------------------------------------------------------------------
@@ -58,7 +60,9 @@ def parse_args() -> argparse.Namespace:
         epilog="""\
 environment variables:
   REPO=owner/repo              repo to query (default: auto-detect via gh)
-  SLACK_WEBHOOK_URL=url        Slack webhook URL (required when --slack is set)
+  SLACK_BOT_TOKEN=token        Slack bot token with chat:write (for threaded reports)
+  SLACK_CHANNEL_ID=id          Slack destination channel (required with bot token)
+  SLACK_WEBHOOK_URL=url        Fallback webhook (sends summary only)
   LOG_TAIL_LINES=N             log tail lines per failure (default: 150)
   GH_RETRIES=N                 gh CLI retry count (default: 5)
   GH_RETRY_SLEEP_SECONDS=N     initial retry backoff in seconds (default: 2)
@@ -81,7 +85,8 @@ examples:
     p.add_argument("--job-id", type=int, default=None, help="analyse only this specific job ID within the run")
     p.add_argument("--repo", default="", help="GitHub repo (owner/repo). Auto-detected if omitted")
     p.add_argument("--output", default="", help="write Slack Block Kit JSON payload to this file")
-    p.add_argument("--slack", action="store_true", default=False, help="send the report to Slack via SLACK_WEBHOOK_URL")
+    p.add_argument("--slack-report", default="", help="write parent/replies JSON for threaded Slack delivery")
+    p.add_argument("--slack", action="store_true", default=False, help="send a summary and threaded details to Slack")
     p.add_argument("--print-logs", action="store_true", default=False, help="print failed log tails for each failure")
     p.add_argument("--no-cause", action="store_true", default=False, help="disable AI cause analysis")
     p.add_argument("--no-fix", action="store_true", default=False, help="disable AI fix suggestions")
@@ -267,9 +272,13 @@ def main() -> None:
     out.print("*Status Summary:*")
     out.print()
     out.print("```")
-    for line in build_job_table(jobs):
+    table_lines = build_job_table(jobs)
+    for line in table_lines:
         out.print(line)
     out.print("```")
+
+    reply_details = ["*Job status:*\n```\n" + "\n".join(table_lines) + "\n```"]
+    failure_groups: list[list[dict]] = []
 
     # ---- Identify failed / in-progress / skipped jobs ----------------------
     failed_jobs = [
@@ -319,6 +328,7 @@ def main() -> None:
                 error_groups.append([i])
 
         # Process representative jobs concurrently
+        failure_groups = [[failed_jobs[i] for i in group] for group in error_groups]
         display_idx = 0
         results_map: dict[int, str] = {}
 
@@ -367,6 +377,7 @@ def main() -> None:
 
         first = True
         for didx in sorted(results_map):
+            reply_details.append(results_map[didx])
             if not first:
                 out.print()
                 out.print("---")
@@ -388,9 +399,14 @@ def main() -> None:
     if config.output:
         out.flush_to_file(config.output)
 
+    report = build_report(build_run_summary(run, jobs, failure_groups), reply_details)
+    if config.slack_report:
+        with open(config.slack_report, "w", encoding="utf-8") as report_file:
+            json.dump(report, report_file, indent=2, ensure_ascii=False)
+
     if config.slack:
-        payload = build_payload(out.text())
-        send_webhook(payload, config.slack_webhook_url)
+        if not send_report(report, config.slack_bot_token, config.slack_channel_id, config.slack_webhook_url):
+            sys.exit(1)
 
     token_summary = tracker.summary(config)
     if token_summary:

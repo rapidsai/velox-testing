@@ -70,7 +70,8 @@ jobs:
           python3 scripts/workflow_status/workflow_status.py \
             --run-id ${{ steps.runs.outputs.velox_run }} \
             --repo "$REPO" \
-            --output velox-status-payload.json
+            --output velox-status-payload.json \
+            --slack-report velox-status-thread.json
 
       - name: Analyse presto nightly run
         if: ${{ steps.runs.outputs.presto_run != '' }}
@@ -82,7 +83,8 @@ jobs:
           python3 scripts/workflow_status/workflow_status.py \
             --run-id ${{ steps.runs.outputs.presto_run }} \
             --repo "$REPO" \
-            --output presto-status-payload.json
+            --output presto-status-payload.json \
+            --slack-report presto-status-thread.json
 
       - name: Upload reports as artifacts
         if: always()
@@ -92,21 +94,21 @@ jobs:
           path: |
             velox-status-payload.json
             presto-status-payload.json
+            velox-status-thread.json
+            presto-status-thread.json
 
       - name: Send velox status to Slack
-        if: ${{ always() && hashFiles('velox-status-payload.json') != '' }}
-        uses: slackapi/slack-github-action@91efab103c0de0a537f72a35f6b8cda0ee76bf0a  # v2.1.1
-        with:
-          payload-file-path: velox-status-payload.json
-          webhook: ${{ secrets.SLACK_WEBHOOK_NIGHTLY_STATUS_URL }}
-          webhook-type: incoming-webhook
-          errors: true
+        if: ${{ always() && hashFiles('velox-status-thread.json') != '' }}
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_CHANNEL_ID: C09KKD896EQ
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_NIGHTLY_STATUS_URL }}
+        run: python3 scripts/workflow_status/lib/slack.py velox-status-thread.json
 
       - name: Send presto status to Slack
-        if: ${{ always() && hashFiles('presto-status-payload.json') != '' }}
-        uses: slackapi/slack-github-action@91efab103c0de0a537f72a35f6b8cda0ee76bf0a  # v2.1.1
-        with:
-          payload-file-path: presto-status-payload.json
-          webhook: ${{ secrets.SLACK_WEBHOOK_NIGHTLY_STATUS_URL }}
-          webhook-type: incoming-webhook
-          errors: true
+        if: ${{ always() && hashFiles('presto-status-thread.json') != '' }}
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_CHANNEL_ID: C09KKD896EQ
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_NIGHTLY_STATUS_URL }}
+        run: python3 scripts/workflow_status/lib/slack.py presto-status-thread.json

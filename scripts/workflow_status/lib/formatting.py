@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import sys
+from collections import Counter
 
 from . import slack as slack_mod
 from .logs import strip_code_fences
@@ -38,6 +39,37 @@ def status_emoji(conclusion: str, status: str = "completed") -> str:
     if c in ("failure", "cancelled", "timed_out"):
         return EMOJI_CROSS
     return EMOJI_DASH
+
+
+# ---- Concise channel summary -----------------------------------------------
+
+
+def build_run_summary(run: dict, jobs: list[dict], failure_groups: list[list[dict]]) -> str:
+    """Keep the channel message short, with counts and a bounded failure index."""
+
+    def escape(text: str) -> str:
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+    status = run.get("status", "unknown")
+    conclusion = run.get("conclusion") or status
+    name = escape(run.get("workflowName", "unknown"))
+    counts = Counter(
+        (job.get("conclusion") or "unknown") if job.get("status") == "completed" else "in progress" for job in jobs
+    )
+    count_text = " · ".join(f"{count} {label}" for label, count in sorted(counts.items()))
+    lines = [
+        f"{status_emoji(conclusion, status)} *{name} — {escape(conclusion)}*",
+        count_text,
+        f"<{run.get('url', '')}|GitHub Actions>",
+    ]
+    if failure_groups:
+        lines.append(f"\n*{len(failure_groups)} failure group(s):*")
+        for idx, group in enumerate(failure_groups[:5], 1):
+            title = " ".join(group[0].get("name", "unknown").split())[:180]
+            lines.append(f"{idx}. {escape(title)} · {len(group)} job(s)")
+        if len(failure_groups) > 5:
+            lines.append(f"…and {len(failure_groups) - 5} more group(s).")
+    return "\n".join(lines)
 
 
 # ---- OutputBuffer ----------------------------------------------------------

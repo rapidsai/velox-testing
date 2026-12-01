@@ -7,11 +7,68 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
+import time
+import urllib.error
 import urllib.request
 
 SLACK_BLOCK_TEXT_LIMIT = 3000
+SLACK_MESSAGE_BLOCK_LIMIT = 50
+
+
+def build_report(summary: str, details: list[str]) -> dict:
+    """Build a parent message and bounded replies, preserving all detail blocks."""
+    replies = []
+    for detail in details:
+        payload = build_payload(detail)
+        blocks = payload["blocks"]
+        for start in range(0, len(blocks), SLACK_MESSAGE_BLOCK_LIMIT):
+            replies.append({"text": payload["text"], "blocks": blocks[start : start + SLACK_MESSAGE_BLOCK_LIMIT]})
+    return {"parent": build_payload(summary), "replies": replies}
+
+
+def _post_message(payload: dict, token: str) -> str:
+    """Post via Web API, retrying explicit rate limits but not ambiguous failures."""
+    req = urllib.request.Request(
+        "https://slack.com/api/chat.postMessage",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json; charset=utf-8", "Authorization": f"Bearer {token}"},
+        method="POST",
+    )
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                result = json.load(resp)
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code != 429 or attempt == 2:
+                raise
+            time.sleep(max(1, int(exc.headers.get("Retry-After", "1"))))
+    if not result.get("ok") or not result.get("ts"):
+        raise RuntimeError(f"Slack chat.postMessage failed: {result.get('error', 'missing timestamp')}")
+    return result["ts"]
+
+
+def send_report(report: dict, token: str = "", channel: str = "", webhook_url: str = "") -> bool:
+    """Send details under one parent; webhook-only installations get the summary."""
+    if not token:
+        print("WARN: SLACK_BOT_TOKEN not set; sending summary only (details are in report artifacts)", file=sys.stderr)
+        return send_webhook(report["parent"], webhook_url)
+    if not channel:
+        print("ERROR: SLACK_CHANNEL_ID is required with SLACK_BOT_TOKEN", file=sys.stderr)
+        return False
+    try:
+        options = {"channel": channel, "unfurl_links": False, "unfurl_media": False}
+        parent_ts = _post_message({**report["parent"], **options}, token)
+        for reply in report["replies"]:
+            time.sleep(1)  # Slack allows approximately one message per second per channel.
+            _post_message({**reply, **options, "thread_ts": parent_ts}, token)
+    except Exception as exc:
+        print(f"ERROR: Slack report delivery failed: {exc}", file=sys.stderr)
+        return False
+    return True
 
 
 def split_mrkdwn_sections(content: str) -> list[str]:
@@ -155,3 +212,23 @@ def send_webhook(payload: dict, webhook_url: str) -> bool:
     except Exception as exc:
         print(f"WARN: Slack webhook failed: {exc}", file=sys.stderr)
         return False
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Send a saved workflow report to Slack")
+    parser.add_argument("report", help="JSON file containing parent and replies")
+    args = parser.parse_args()
+    with open(args.report, encoding="utf-8") as report_file:
+        report = json.load(report_file)
+    sys.exit(
+        0
+        if send_report(
+            report,
+            token=os.environ.get("SLACK_BOT_TOKEN", ""),
+            channel=os.environ.get("SLACK_CHANNEL_ID", ""),
+            webhook_url=os.environ.get("SLACK_WEBHOOK_URL", ""),
+        )
+        else 1
+    )
