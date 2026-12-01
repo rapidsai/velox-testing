@@ -52,7 +52,7 @@ class ReportTests(unittest.TestCase):
         self.assertLess(len(summary), 3000)
         self.assertNotIn("```", summary)
 
-    def test_cccl_layout_reuses_title_and_links_all_jobs(self):
+    def test_summary_and_reply_reuse_title_and_link_all_jobs(self):
         jobs = [job("cpu amd64", "failure"), {**job("cpu arm64", "failure"), "databaseId": 456}]
         title = "SharedArbitration concurrent test crashes with SIGSEGV"
         summary = build_run_summary(self.run, jobs, [jobs], [title])

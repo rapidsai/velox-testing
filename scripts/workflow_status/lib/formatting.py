@@ -56,7 +56,7 @@ def build_run_summary(
     titles: list[str] | None = None,
     analyze_cause: bool = True,
 ) -> str:
-    """Use the CCCL notifier's run result and numbered failure-group index."""
+    """Render the run result and a numbered failure-group index."""
     status = run.get("status", "unknown")
     conclusion = run.get("conclusion") or status
     name = escape_slack(run.get("workflowName", "unknown"))
@@ -128,7 +128,7 @@ def format_failure_reply(
     analyze_cause: bool,
     analyze_fix: bool,
 ) -> str:
-    """Match CCCL's Explanation / Evidence / Jobs reply layout."""
+    """Render a failure group with Explanation, Evidence, and Jobs."""
     count = len(jobs)
     lines = [f"*{idx}. {escape_slack(title)}* — {count} {'job' if count == 1 else 'jobs'}"]
     explanations = [cause for _, cause, _ in stacktraces if cause] if analyze_cause else []
