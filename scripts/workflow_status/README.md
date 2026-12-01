@@ -1,8 +1,12 @@
 # Nightly status reports
 
 The nightly status workflow posts one concise summary per run: workflow result,
-job counts, a run link, and up to five failure groups. Full job tables and each
-deduplicated failure analysis are posted as replies to that summary.
+duration, pass counts, a run link, and an index of concise failure descriptions.
+Each failure group gets a reply with the same title, an Explanation, Evidence,
+and links to all affected Jobs, following the CCCL notifier layout. Suggested
+fixes and related issues follow those core fields. The first ten groups appear
+in the channel index; every group is included in the thread. Successful runs
+post only a summary. Full job tables remain in the console and full report artifact.
 
 ## Slack setup
 

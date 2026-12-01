@@ -27,6 +27,7 @@ from lib.formatting import (
     build_job_table,
     build_run_summary,
     format_failure_detail,
+    format_failure_reply,
     status_emoji,
 )
 from lib.gh import detect_repo, fetch_jobs, fetch_log, fetch_run
@@ -125,10 +126,11 @@ def _process_failed_job(
     wf_name: str,
     config: Config,
     tracker: TokenTracker,
-) -> tuple[str, list[tuple[str, str, str]]]:
+    group_jobs: list[dict],
+) -> tuple[str, str, str]:
     """Analyse a single failed job.
 
-    Returns ``(formatted_mrkdwn, [(stacktrace, cause, fix), ...])``.
+    Returns ``(full_detail, slack_reply, summary_title)``.
     """
     job_name = job.get("name", "unknown")
     failed_steps = _get_failed_steps(job)
@@ -154,6 +156,7 @@ def _process_failed_job(
         )
 
     stacktraces: list[tuple[str, str, str]] = []
+    title = f"Failure in {job_name}"
 
     if not job_log_content.strip():
         stacktraces.append(("(no logs available)", "Unable to fetch logs for this job", "Check the run link above"))
@@ -162,7 +165,7 @@ def _process_failed_job(
         block_groups = group_similar_blocks(blocks)
         rep_indices = [grp[0] for grp in block_groups]
 
-        ai_results: dict[int, tuple[str, str, str]] = {}
+        ai_results: dict[int, tuple[str, str, str, str]] = {}
         if config.analyze_cause and rep_indices:
             with ThreadPoolExecutor(max_workers=config.max_ai_workers) as ai_pool:
                 futs = {
@@ -182,12 +185,14 @@ def _process_failed_job(
                     try:
                         ai_results[bidx] = fut.result()
                     except Exception:
-                        ai_results[bidx] = ("", "Unable to determine cause", "Pending investigation")
+                        ai_results[bidx] = ("", "Unable to determine cause", "Pending investigation", "")
 
         for grp in block_groups:
             rep_bidx = grp[0]
             block = blocks[rep_bidx]
-            ai_st, cause, fix = ai_results.get(rep_bidx, ("", "", ""))
+            ai_st, cause, fix, block_title = ai_results.get(rep_bidx, ("", "", "", ""))
+            if rep_bidx == rep_indices[0] and block_title:
+                title = block_title
             display_st = ai_st if ai_st else "\n".join([ln for ln in block.splitlines() if ln.strip()][:5])
             stacktraces.append((display_st, cause, fix))
 
@@ -204,7 +209,10 @@ def _process_failed_job(
         analyze_cause=config.analyze_cause,
         analyze_fix=config.analyze_fix,
     )
-    return detail, stacktraces
+    reply = format_failure_reply(
+        idx, title, group_jobs, stacktraces, related_items, run_url, config.analyze_cause, config.analyze_fix
+    )
+    return detail, reply, title
 
 
 # ---------------------------------------------------------------------------
@@ -277,7 +285,9 @@ def main() -> None:
         out.print(line)
     out.print("```")
 
-    reply_details = ["*Job status:*\n```\n" + "\n".join(table_lines) + "\n```"]
+    reply_details: list[str] = []
+    group_titles: dict[int, str] = {}
+    reply_results: dict[int, str] = {}
     failure_groups: list[list[dict]] = []
 
     # ---- Identify failed / in-progress / skipped jobs ----------------------
@@ -346,15 +356,22 @@ def main() -> None:
                     wf_name,
                     config,
                     tracker,
+                    [failed_jobs[i] for i in member_indices],
                 )
                 fut_map[fut] = (display_idx, member_indices)
 
             for fut in as_completed(fut_map):
                 didx, member_indices = fut_map[fut]
                 try:
-                    detail_text, _ = fut.result()
+                    detail_text, reply_text, title = fut.result()
                 except Exception as exc:
                     detail_text = f"\n*{didx}. (error processing failure: {exc})*\n"
+                    title = "Failure analysis unavailable"
+                    reply_text = format_failure_reply(
+                        didx, title, [failed_jobs[i] for i in member_indices], [], "", run_url, False, False
+                    )
+                group_titles[didx] = title
+                reply_results[didx] = reply_text
 
                 dup_indices = member_indices[1:]
                 if dup_indices:
@@ -377,7 +394,7 @@ def main() -> None:
 
         first = True
         for didx in sorted(results_map):
-            reply_details.append(results_map[didx])
+            reply_details.append(reply_results[didx])
             if not first:
                 out.print()
                 out.print("---")
@@ -399,7 +416,12 @@ def main() -> None:
     if config.output:
         out.flush_to_file(config.output)
 
-    report = build_report(build_run_summary(run, jobs, failure_groups), reply_details)
+    report = build_report(
+        build_run_summary(
+            run, jobs, failure_groups, [group_titles[i] for i in sorted(group_titles)], config.analyze_cause
+        ),
+        reply_details,
+    )
     if config.slack_report:
         with open(config.slack_report, "w", encoding="utf-8") as report_file:
             json.dump(report, report_file, indent=2, ensure_ascii=False)

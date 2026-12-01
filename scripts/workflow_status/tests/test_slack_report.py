@@ -14,8 +14,9 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import workflow_status
+from lib.ai import TokenTracker, analyze_block
 from lib.config import Config
-from lib.formatting import build_run_summary
+from lib.formatting import build_run_summary, format_failure_reply
 from lib.slack import _post_message, build_report, send_report
 
 
@@ -30,10 +31,13 @@ class ReportTests(unittest.TestCase):
             "url": "https://github.com/rapidsai/velox-testing/actions/runs/1",
             "status": "completed",
             "conclusion": "failure",
+            "number": 322,
+            "startedAt": "2026-11-30T05:00:00Z",
+            "updatedAt": "2026-11-30T07:33:25Z",
         }
 
     def test_summary_bounds_failure_index_and_counts_states(self):
-        groups = [[job("failed " + "x" * 500, "failure")] for _ in range(8)]
+        groups = [[job("failed " + "x" * 500, "failure")] for _ in range(12)]
         jobs = [group[0] for group in groups] + [
             job("passed"),
             job("skipped", "skipped"),
@@ -42,11 +46,64 @@ class ReportTests(unittest.TestCase):
             job("timeout", "timed_out"),
         ]
         summary = build_run_summary(self.run, jobs, groups)
-        for expected in ("8 failure", "1 success", "1 skipped", "1 in progress", "1 cancelled", "1 timed_out"):
+        for expected in ("12 failure", "Pass: 1/17 (6%)", "1 skipped", "1 in progress", "1 cancelled", "1 timed_out"):
             self.assertIn(expected, summary)
-        self.assertIn("3 more group(s)", summary)
-        self.assertLess(len(summary), 2000)
+        self.assertIn("2 more groups", summary)
+        self.assertLess(len(summary), 3000)
         self.assertNotIn("```", summary)
+
+    def test_cccl_layout_reuses_title_and_links_all_jobs(self):
+        jobs = [job("cpu amd64", "failure"), {**job("cpu arm64", "failure"), "databaseId": 456}]
+        title = "SharedArbitration concurrent test crashes with SIGSEGV"
+        summary = build_run_summary(self.run, jobs, [jobs], [title])
+        self.assertIn("Workflow 'velox-nightly' has failed:", summary)
+        self.assertIn("Finished in 2h 33m 25s: Pass: 0/2 (0%)", summary)
+        self.assertIn("AI failure analysis — workflow run #322", summary)
+        self.assertIn("1 failure group covering 2 failed jobs.", summary)
+        self.assertIn(f"1. {title} · 2 jobs", summary)
+        reply = format_failure_reply(
+            1, title, jobs, [("SIGSEGV", "The test crashed.", "Run ASAN.")], "", self.run["url"], True, True
+        )
+        self.assertIn(f"*1. {title}* — 2 jobs", reply)
+        self.assertLess(reply.index("*Explanation:*"), reply.index("*Evidence:*"))
+        self.assertLess(reply.index("*Evidence:*"), reply.index("*Jobs:*"))
+        for job_id in (123, 456):
+            self.assertIn(f"/job/{job_id}|", reply)
+
+    @patch(
+        "lib.ai._analyze_with_claude",
+        return_value="TITLE:SharedArbitration crashes\nSTACKTRACE:SIGSEGV\nEND_STACKTRACE\nCAUSE:Test crashes\nFIX:Run ASAN",
+    )
+    def test_ai_returns_concise_failure_title(self, analyze):
+        self.assertEqual(
+            analyze_block("log", "job", "nightly", "", Config(), TokenTracker()),
+            ("SIGSEGV", "Test crashes", "Run ASAN", "SharedArbitration crashes"),
+        )
+
+    def test_group_analysis_carries_ai_title_into_reply(self):
+        with (
+            patch.object(workflow_status, "extract_relevant_failures", return_value="SIGSEGV"),
+            patch.object(workflow_status, "filter_log_for_job", return_value="SIGSEGV"),
+            patch.object(workflow_status, "find_related_github_items", return_value=""),
+            patch.object(
+                workflow_status,
+                "analyze_block",
+                return_value=("SIGSEGV", "Test crashed", "Run ASAN", "Concurrent test crashes"),
+            ),
+        ):
+            _, reply, title = workflow_status._process_failed_job(
+                job("cpu", "failure"),
+                1,
+                "log",
+                self.run["url"],
+                "nightly",
+                Config(),
+                TokenTracker(),
+                [job("cpu", "failure")],
+            )
+        self.assertEqual(title, "Concurrent test crashes")
+        self.assertIn("*1. Concurrent test crashes* — 1 job", reply)
+        self.assertIn("*Evidence:*", reply)
 
     def test_large_details_respect_block_limits_without_losing_content(self):
         details = "\n---\n".join(f"section {i}\n```\n{'x' * 8000}\n```" for i in range(100))
@@ -148,10 +205,9 @@ class ReportTests(unittest.TestCase):
                 thread = json.loads(Path(config.slack_report).read_text(encoding="utf-8"))
                 self.assertIn("blocks", full)
                 self.assertNotIn("Status Summary", json.dumps(thread["parent"]))
-                self.assertEqual(len(thread["replies"]), 2 if conclusion == "failure" else 1)
-                self.assertIn("Job status", json.dumps(thread["replies"][0]))
+                self.assertEqual(len(thread["replies"]), 1 if conclusion == "failure" else 0)
                 if conclusion == "failure":
-                    self.assertIn("no logs available", json.dumps(thread["replies"][1]))
+                    self.assertIn("no logs available", json.dumps(thread["replies"][0]))
 
 
 if __name__ == "__main__":

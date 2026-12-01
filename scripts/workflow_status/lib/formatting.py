@@ -10,6 +10,7 @@ import io
 import json
 import sys
 from collections import Counter
+from datetime import datetime
 
 from . import slack as slack_mod
 from .logs import strip_code_fences
@@ -44,31 +45,109 @@ def status_emoji(conclusion: str, status: str = "completed") -> str:
 # ---- Concise channel summary -----------------------------------------------
 
 
-def build_run_summary(run: dict, jobs: list[dict], failure_groups: list[list[dict]]) -> str:
-    """Keep the channel message short, with counts and a bounded failure index."""
+def escape_slack(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
-    def escape(text: str) -> str:
-        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
+def build_run_summary(
+    run: dict,
+    jobs: list[dict],
+    failure_groups: list[list[dict]],
+    titles: list[str] | None = None,
+    analyze_cause: bool = True,
+) -> str:
+    """Use the CCCL notifier's run result and numbered failure-group index."""
     status = run.get("status", "unknown")
     conclusion = run.get("conclusion") or status
-    name = escape(run.get("workflowName", "unknown"))
+    name = escape_slack(run.get("workflowName", "unknown"))
+    result = {"success": "has succeeded", "failure": "has failed", "cancelled": "was cancelled"}.get(
+        conclusion, f"is {escape_slack(conclusion)}"
+    )
     counts = Counter(
         (job.get("conclusion") or "unknown") if job.get("status") == "completed" else "in progress" for job in jobs
     )
-    count_text = " · ".join(f"{count} {label}" for label, count in sorted(counts.items()))
-    lines = [
-        f"{status_emoji(conclusion, status)} *{name} — {escape(conclusion)}*",
-        count_text,
-        f"<{run.get('url', '')}|GitHub Actions>",
-    ]
+    passed = counts.get("success", 0)
+    percentage = round(100 * passed / len(jobs)) if jobs else 0
+    duration = "[unknown]"
+    if status == "completed":
+        try:
+            seconds = max(
+                0,
+                int(
+                    (
+                        datetime.fromisoformat(run["updatedAt"].replace("Z", "+00:00"))
+                        - datetime.fromisoformat(run["startedAt"].replace("Z", "+00:00"))
+                    ).total_seconds()
+                ),
+            )
+            hours, remainder = divmod(seconds, 3600)
+            minutes, seconds = divmod(remainder, 60)
+            duration = f"{hours}h {minutes}m {seconds}s"
+        except (KeyError, ValueError, TypeError):
+            pass
+    icon = "🟩" if conclusion == "success" else "🟥" if status == "completed" else "⏳"
+    progress = f"Finished in {duration}" if status == "completed" else "In progress"
+    lines = [f"Workflow '{name}' {result}:", "", f"{icon} {progress}: Pass: {passed}/{len(jobs)} ({percentage}%)"]
+    other_counts = [f"{count} {label}" for label, count in sorted(counts.items()) if label != "success"]
+    if other_counts:
+        lines[-1] += " | " + " · ".join(other_counts)
+    lines.extend(["", f"Details: {run.get('url', '')}"])
     if failure_groups:
-        lines.append(f"\n*{len(failure_groups)} failure group(s):*")
-        for idx, group in enumerate(failure_groups[:5], 1):
-            title = " ".join(group[0].get("name", "unknown").split())[:180]
-            lines.append(f"{idx}. {escape(title)} · {len(group)} job(s)")
-        if len(failure_groups) > 5:
-            lines.append(f"…and {len(failure_groups) - 5} more group(s).")
+        label = "AI failure analysis" if analyze_cause else "Failure summary"
+        run_number = f" #{run['number']}" if run.get("number") else ""
+        group_count = len(failure_groups)
+        failed_count = sum(map(len, failure_groups))
+        lines.extend(
+            [
+                "",
+                f"🚨 *{label} — workflow run{run_number}*",
+                f"{group_count} failure {'group' if group_count == 1 else 'groups'} covering "
+                f"{failed_count} failed {'job' if failed_count == 1 else 'jobs'}.",
+                "",
+            ]
+        )
+        for idx, group in enumerate(failure_groups[:10], 1):
+            title = (
+                titles[idx - 1] if titles and idx <= len(titles) else f"Failure in {group[0].get('name', 'unknown')}"
+            )
+            title = escape_slack(" ".join(title.split())[:120])
+            count = len(group)
+            lines.append(f"{idx}. {title} · {count} {'job' if count == 1 else 'jobs'}")
+        if len(failure_groups) > 10:
+            lines.append(f"…and {len(failure_groups) - 10} more groups in the thread.")
+    return "\n".join(lines)
+
+
+def format_failure_reply(
+    idx: int,
+    title: str,
+    jobs: list[dict],
+    stacktraces: list[tuple[str, str, str]],
+    related_items: str,
+    run_url: str,
+    analyze_cause: bool,
+    analyze_fix: bool,
+) -> str:
+    """Match CCCL's Explanation / Evidence / Jobs reply layout."""
+    count = len(jobs)
+    lines = [f"*{idx}. {escape_slack(title)}* — {count} {'job' if count == 1 else 'jobs'}"]
+    explanations = [cause for _, cause, _ in stacktraces if cause] if analyze_cause else []
+    lines.append(
+        "*Explanation:* "
+        + ("\n".join(explanations) or "Failure analysis unavailable; inspect the evidence and linked jobs.")
+    )
+    lines.append("*Evidence:*")
+    evidence = [strip_code_fences(st).strip() for st, _, _ in stacktraces if st.strip()]
+    lines.extend(["```", "\n".join(evidence) or "(no logs available)", "```", "*Jobs:*"])
+    for job in jobs:
+        name = escape_slack(job.get("name", "unknown"))
+        job_id = job.get("databaseId")
+        lines.append(f"• <{run_url}/job/{job_id}|{name}>" if job_id and run_url else f"• {name}")
+    fixes = [fix for _, _, fix in stacktraces if fix] if analyze_cause and analyze_fix else []
+    if fixes:
+        lines.append("*Suggested fix / investigation:* " + "\n".join(fixes))
+    if related_items:
+        lines.extend(["*Related issues/PRs:*", related_items])
     return "\n".join(lines)
 
 
