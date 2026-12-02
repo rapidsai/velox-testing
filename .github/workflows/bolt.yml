@@ -1,0 +1,163 @@
+name: bolt
+run-name: bolt (${{ inputs.variant_label }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant_label: &variant_label
+        description: 'Run label shown in the workflow name'
+        type: string
+        required: false
+        default: 'manual'
+      bolt_repository: &bolt_repository
+        description: 'Bolt repository'
+        type: string
+        required: false
+        default: 'bytedance/bolt'
+      bolt_commit: &bolt_commit
+        description: 'Bolt commit SHA or branch'
+        type: string
+        required: false
+        default: 'main'
+      run_tests: &run_tests
+        description: 'Run GPU tests after build'
+        type: boolean
+        required: false
+        default: true
+
+  workflow_call:
+    inputs:
+      variant_label: *variant_label
+      bolt_repository: *bolt_repository
+      bolt_commit: *bolt_commit
+      run_tests: *run_tests
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}-images
+  CUDA_VERSION: '12.9'
+
+permissions: {}
+
+jobs:
+  resolve-commit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      bolt_sha: ${{ steps.resolve.outputs.bolt_sha }}
+      image_tag: ${{ steps.resolve.outputs.image_tag }}
+    steps:
+      - name: Resolve Bolt commit and image tag
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOLT_REPO: ${{ inputs.bolt_repository }}
+          BOLT_REF: ${{ inputs.bolt_commit }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: |
+          SHA=$(git ls-remote "https://github.com/${BOLT_REPO}.git" "${BOLT_REF}" | head -1 | cut -f1)
+          if [[ -z "${SHA}" ]]; then
+            SHA=$(gh api "repos/${BOLT_REPO}/commits/${BOLT_REF}" --jq '.sha')
+          fi
+          echo "Bolt ${BOLT_REPO}@${BOLT_REF}: ${SHA}"
+          echo "bolt_sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "image_tag=bolt-cudf-${SHA:0:7}-gpu-cuda${CUDA_VERSION}-$(date -u +%Y%m%d)-${GITHUB_RUN_ID}-amd64" >> "$GITHUB_OUTPUT"
+
+  bolt-build:
+    name: bolt-build (gpu-cuda12.9, amd64)
+    needs: [resolve-commit]
+    runs-on: linux-amd64-cpu32
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout velox-testing
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          path: velox-testing
+          persist-credentials: false
+
+      - name: Checkout Bolt
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          repository: ${{ inputs.bolt_repository }}
+          ref: ${{ needs.resolve-commit.outputs.bolt_sha }}
+          path: bolt
+          persist-credentials: false
+
+      - name: Setup proxy cache
+        uses: nv-gha-runners/setup-proxy-cache@main  # zizmor: ignore[unpinned-uses]
+        continue-on-error: true
+        with:
+          enable-apt: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2  # v3.10.0
+        with:
+          buildkitd-config: /etc/buildkit/buildkitd.toml
+          driver-opts: network=host
+
+      - name: Log in to the Container registry
+        uses: ./velox-testing/.github/actions/container-registry-login
+
+      - name: Copy .dockerignore
+        run: cp velox-testing/.dockerignore .dockerignore
+
+      - name: Build and push Bolt image
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83  # v6.18.0
+        with:
+          context: .
+          file: velox-testing/bolt/docker/bolt_cudf_build.dockerfile
+          network: host
+          allow: network.host
+          build-args: |
+            NUM_THREADS=31
+          cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:cache-bolt-cudf-cuda${{ env.CUDA_VERSION }}-amd64
+          cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:cache-bolt-cudf-cuda${{ env.CUDA_VERSION }}-amd64,mode=max
+          outputs: type=registry,compression=zstd,force-compression=true,compression-level=15
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.resolve-commit.outputs.image_tag }}
+
+  test-bolt-gpu:
+    name: test-bolt-gpu (gpu-cuda12.9, amd64, ${{ matrix.gpu }})
+    needs: [resolve-commit, bolt-build]
+    if: ${{ inputs.run_tests }}
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        gpu: [l4, a100, h100]
+    runs-on: linux-amd64-gpu-${{ matrix.gpu }}-latest-1
+    steps:
+      - name: Checkout velox-testing
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Log in to the Container registry
+        uses: ./.github/actions/container-registry-login
+
+      - name: Run GPU tests
+        env:
+          IMAGE_TAG: ${{ needs.resolve-commit.outputs.image_tag }}
+        run: |
+          source scripts/common.sh
+
+          IMAGE="${REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"
+          echo "Testing image: ${IMAGE}"
+          docker_pull_with_retry "${IMAGE}"
+          mkdir -p test-results
+          docker run --rm --gpus all \
+            -v "${PWD}/test-results:/tmp/bolt-test-results" \
+            "${IMAGE}" /opt/velox-testing/bolt/scripts/test_bolt.sh
+
+      - name: Upload test results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: bolt-gpu-test-results-${{ matrix.gpu }}
+          path: test-results/
