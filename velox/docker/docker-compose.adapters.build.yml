@@ -6,6 +6,8 @@ services:
       context: ../../..
       dockerfile: velox-testing/velox/docker/adapters_build.dockerfile
     runtime: ${DOCKER_RUNTIME:-nvidia}
+    # Matches the CPU test job in .github/workflows/velox-test.yml
+    ulimits: {nofile: {soft: 65536, hard: 65536}}
     volumes:
       - ../../../velox:/workspace/velox
     working_dir: /workspace/velox

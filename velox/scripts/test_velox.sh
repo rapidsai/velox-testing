@@ -97,16 +97,15 @@ TEST_PREAMBLE='if [ -f "/opt/miniforge/etc/profile.d/conda.sh" ]; then
   fi
   export CLASSPATH=$(/usr/local/hadoop/bin/hdfs classpath --glob)'
 
+# Keep the test selection in sync with .github/workflows/velox-test.yml
 if [[ "$DEVICE_TYPE" == "cpu" ]]; then
-  SKIP_TESTS="velox_exec_test|velox_hdfs_file_test|velox_hdfs_insert_test"
-  TEST_CMD="ctest -j ${NUM_THREADS} --label-exclude cuda_driver --output-on-failure --no-tests=error -E \"${SKIP_TESTS}\""
+  TEST_CMD="ctest -j ${NUM_THREADS} --label-exclude cuda_driver --output-on-failure --no-tests=error"
 else
   if [[ "$NUM_THREADS" -gt 2 ]]; then
     echo "Warning: For GPU mode, setting NUM_THREADS to 2 to avoid possible OOM errors."
     NUM_THREADS=2
   fi
-  SKIP_TESTS="velox_exec_test|velox_hdfs_file_test|velox_hdfs_insert_test|velox_s3"
-  TEST_CMD="ctest -j ${NUM_THREADS} -L cuda_driver --output-on-failure --no-tests=error -E \"${SKIP_TESTS}\""
+  TEST_CMD="ctest -j ${NUM_THREADS} --label-regex cuda_driver --output-on-failure --no-tests=error"
 fi
 if docker compose -f "$COMPOSE_FILE" run --rm "${CONTAINER_NAME}" bash -c "set -euo pipefail; cd ${EXPECTED_OUTPUT_DIR} && ${TEST_PREAMBLE} && ${TEST_CMD}"; then
   echo ""
