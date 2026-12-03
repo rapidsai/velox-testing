@@ -4,6 +4,14 @@
 
 set -euo pipefail
 
+# Callers source this script from traced build shells; pause tracing so the
+# full scheduler status isn't echoed into the build log, and restore it at the end.
+restore_xtrace=false
+if [[ $- == *x* ]]; then
+    restore_xtrace=true
+    set +x
+fi
+
 # Install RAPIDS sccache fork
 
 if test "${SCCACHE_VERSION:-latest}" = latest; then
@@ -80,3 +88,8 @@ else
 fi
 
 sccache --zero-stats
+
+if [[ "${restore_xtrace}" == "true" ]]; then
+    set -x
+fi
+unset dist_status server_count restore_xtrace

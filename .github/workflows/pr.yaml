@@ -86,6 +86,7 @@ jobs:
               - "common/testing/**"
               - "presto/testing/**"
             sccache:
+              - ".github/workflows/pr.yaml"
               - "scripts/sccache/sccache_setup.sh"
               - "scripts/sccache/sccache_setup_test.sh"
               - "presto/docker/native_build.dockerfile"

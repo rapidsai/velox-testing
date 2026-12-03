@@ -22,6 +22,14 @@ assert_contains() {
         || fail "Expected ${file} to contain: ${expected}"
 }
 
+assert_not_contains() {
+    local file="$1"
+    local unexpected="$2"
+    if grep -Fq -- "${unexpected}" "${file}"; then
+        fail "Expected ${file} not to contain: ${unexpected}"
+    fi
+}
+
 run_setup_case() {
     local name="$1"
     local dist_status="$2"
@@ -31,6 +39,7 @@ run_setup_case() {
     local expected_exit_code="$6"
     local expected_no_dist="$7"
     local expected_status_calls="$8"
+    local traced="${9:-false}"
 
     local case_dir="${TEST_ROOT}/${name}"
     local output="${case_dir}/output"
@@ -91,9 +100,18 @@ run_setup_case() {
             esac
         }
 
+        if [[ "${traced}" == "true" ]]; then
+            set -x
+        fi
         # shellcheck disable=SC1090
         source "${SETUP_SCRIPT}"
         printf 'final_no_dist=%s\n' "${SCCACHE_NO_DIST_COMPILE:-unset}"
+        case $- in
+            *x*) echo "final_xtrace=on" ;;
+            *) echo "final_xtrace=off" ;;
+        esac
+        leaked="${dist_status+dist_status }${server_count+server_count }${restore_xtrace+restore_xtrace}"
+        printf 'leaked=%s\n' "${leaked:-none}"
     ) >"${output}" 2>&1 || actual_exit_code=$?
 
     [[ "${actual_exit_code}" == "${expected_exit_code}" ]] \
@@ -106,14 +124,20 @@ run_setup_case() {
 
     if [[ "${expected_exit_code}" == "0" ]]; then
         assert_contains "${output}" "final_no_dist=${expected_no_dist}"
+        assert_contains "${output}" "leaked=none"
     fi
 }
 
-healthy_status='{"SchedulerStatus":["https://arm64.example",{"servers":[{"id":"worker-1"}]}]}'
-empty_status='{"SchedulerStatus":["https://arm64.example",{"servers":[]}]}'
+healthy_status='{"SchedulerStatus":["https://scheduler.example",{"servers":[{"id":"worker-1"}]}]}'
+empty_status='{"SchedulerStatus":["https://scheduler.example",{"servers":[]}]}'
 
 run_setup_case healthy "${healthy_status}" 0 true false 0 unset 1
 assert_contains "${TEST_ROOT}/healthy/output" "server count: 1"
+assert_contains "${TEST_ROOT}/healthy/output" "final_xtrace=off"
+
+run_setup_case traced "${healthy_status}" 0 true false 0 unset 1 true
+assert_contains "${TEST_ROOT}/traced/output" "final_xtrace=on"
+assert_not_contains "${TEST_ROOT}/traced/output" "worker-1"
 
 run_setup_case zero-workers "${empty_status}" 0 true false 0 1 1
 assert_contains "${TEST_ROOT}/zero-workers/output" "scheduler has no available servers"
