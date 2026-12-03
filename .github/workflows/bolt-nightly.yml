@@ -1,0 +1,25 @@
+name: bolt-nightly
+
+on:
+  schedule:
+    - cron: "0 5 * * *"  # 5am UTC / 1am EST
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  # TODO: Switch to bytedance/bolt main once it builds and runs the GPU tests with enable_cudf.
+  cudf:
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/bolt.yml
+    with:
+      variant_label: cudf
+      bolt_repository: GregoryKimball/bolt
+      bolt_commit: gk/bolt-cudf-gpu-tests
+      run_tests: true
