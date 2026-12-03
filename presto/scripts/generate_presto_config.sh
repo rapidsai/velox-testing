@@ -85,10 +85,9 @@ if [[ -z ${VCPU_PER_WORKER:-} ]]; then
     VCPU_PER_WORKER=${NPROC}
   fi
 fi
-# vcpu_per_worker becomes task.max-drivers-per-task, and a Velox hash join build supports at
-# most 255 drivers ("1 + otherTables_.size() <= 255"), so hosts with 256+ cores need a cap.
+# Velox's parallel hash join build supports at most 255 build drivers per join.
 if (( VCPU_PER_WORKER > 255 )); then
-  VCPU_PER_WORKER=255
+  echo_warning "WARNING: VCPU_PER_WORKER=${VCPU_PER_WORKER} becomes task.max-drivers-per-task, but Velox limits a hash join build to 255 drivers (VELOX_CHECK_LE(1 + otherTables_.size(), std::numeric_limits<uint8_t>::max())), so queries with hash joins may fail. Set VCPU_PER_WORKER to 255 or less to avoid this." >&2
 fi
 
 # move to config directory
