@@ -101,7 +101,7 @@ jobs:
         if: ${{ always() && hashFiles('velox-status-thread.json') != '' }}
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
-          SLACK_CHANNEL_ID: C09KKD896EQ
+          SLACK_CHANNEL_ID: ${{ vars.SLACK_CHANNEL_ID }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_NIGHTLY_STATUS_URL }}
         run: python3 scripts/workflow_status/lib/slack.py velox-status-thread.json
 
@@ -109,6 +109,6 @@ jobs:
         if: ${{ always() && hashFiles('presto-status-thread.json') != '' }}
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
-          SLACK_CHANNEL_ID: C09KKD896EQ
+          SLACK_CHANNEL_ID: ${{ vars.SLACK_CHANNEL_ID }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_NIGHTLY_STATUS_URL }}
         run: python3 scripts/workflow_status/lib/slack.py presto-status-thread.json

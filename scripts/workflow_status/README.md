@@ -13,7 +13,8 @@ post only a summary. Full job tables remain in the console and full report artif
 1. Give the notifier Slack app the `chat:write` bot scope, reinstall it if the
    scope changed, and invite it to `#swrapids-velox-cudf-nightly` (`C09KKD896EQ`).
 2. Store its bot token as the repository Actions secret `SLACK_BOT_TOKEN`.
-   The workflow sets `SLACK_CHANNEL_ID` to the channel above.
+3. Set the repository Actions variable `SLACK_CHANNEL_ID` to `C09KKD896EQ`.
+   Both nightly reports read their destination from this variable.
 
 The sender uses `chat.postMessage` and the returned parent timestamp for all
 replies. See [Slack's API documentation](https://docs.slack.dev/reference/methods/chat.postMessage/).

@@ -105,6 +105,24 @@ class ReportTests(unittest.TestCase):
         self.assertIn("*1. Concurrent test crashes* — 1 job", reply)
         self.assertIn("*Evidence:*", reply)
 
+    def test_failure_reply_escapes_analysis_and_preserves_job_links(self):
+        reply = format_failure_reply(
+            1,
+            "Failure <title> & details",
+            [job("test <T> & output", "failure")],
+            [("```\nvector<T> & value > 0\n```", "Reject <@U123> & <!channel>", "Use <memory> & retry > once")],
+            "",
+            self.run["url"],
+            True,
+            True,
+        )
+        self.assertIn("*Explanation:* Reject &lt;@U123&gt; &amp; &lt;!channel&gt;", reply)
+        self.assertIn("```\nvector&lt;T&gt; &amp; value &gt; 0\n```", reply)
+        self.assertIn("*Suggested fix / investigation:* Use &lt;memory&gt; &amp; retry &gt; once", reply)
+        self.assertIn(f"<{self.run['url']}/job/123|test &lt;T&gt; &amp; output>", reply)
+        self.assertNotIn("<@U123>", reply)
+        self.assertNotIn("<!channel>", reply)
+
     def test_large_details_respect_block_limits_without_losing_content(self):
         details = "\n---\n".join(f"section {i}\n```\n{'x' * 8000}\n```" for i in range(100))
         report = build_report("short summary", [details])

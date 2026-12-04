@@ -131,19 +131,19 @@ def format_failure_reply(
     """Render a failure group with Explanation, Evidence, and Jobs."""
     count = len(jobs)
     lines = [f"*{idx}. {escape_slack(title)}* — {count} {'job' if count == 1 else 'jobs'}"]
-    explanations = [cause for _, cause, _ in stacktraces if cause] if analyze_cause else []
+    explanations = [escape_slack(cause) for _, cause, _ in stacktraces if cause] if analyze_cause else []
     lines.append(
         "*Explanation:* "
         + ("\n".join(explanations) or "Failure analysis unavailable; inspect the evidence and linked jobs.")
     )
     lines.append("*Evidence:*")
-    evidence = [strip_code_fences(st).strip() for st, _, _ in stacktraces if st.strip()]
+    evidence = [escape_slack(strip_code_fences(st).strip()) for st, _, _ in stacktraces if st.strip()]
     lines.extend(["```", "\n".join(evidence) or "(no logs available)", "```", "*Jobs:*"])
     for job in jobs:
         name = escape_slack(job.get("name", "unknown"))
         job_id = job.get("databaseId")
         lines.append(f"• <{run_url}/job/{job_id}|{name}>" if job_id and run_url else f"• {name}")
-    fixes = [fix for _, _, fix in stacktraces if fix] if analyze_cause and analyze_fix else []
+    fixes = [escape_slack(fix) for _, _, fix in stacktraces if fix] if analyze_cause and analyze_fix else []
     if fixes:
         lines.append("*Suggested fix / investigation:* " + "\n".join(fixes))
     if related_items:
