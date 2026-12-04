@@ -233,7 +233,7 @@ def test_slurm_exports_local_worker_layout(tmp_path, use_numa, expected_binding)
     (scripts / "defaults.env").write_text("")
     commands = tmp_path / "bin"
     commands.mkdir()
-    executable(commands / "scontrol", "echo node0\n")
+    executable(commands / "scontrol", "printf 'node%s\\n' 0 1 2 3\n")
     env = os.environ | {
         "PATH": f"{commands}:{os.environ['PATH']}",
         "SCRIPT_DIR": str(scripts),
