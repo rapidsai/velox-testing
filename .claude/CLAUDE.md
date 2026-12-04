@@ -35,8 +35,10 @@ velox/scripts/build_velox.sh                            # GPU build (default)
 velox/scripts/build_velox.sh --cpu                      # CPU-only
 velox/scripts/build_velox.sh --benchmarks true --sccache
 
-# Test
-velox/scripts/test_velox.sh [OPTIONS]
+# Test (same ctest selection as .github/workflows/velox-test.yml)
+velox/scripts/test_velox.sh                             # GPU tests (cuda_driver label)
+velox/scripts/test_velox.sh --device-type cpu           # CPU tests (everything except cuda_driver)
+velox/scripts/test_velox.sh --device-type cpu -j 16
 
 # Benchmark (TPC-H)
 velox/scripts/benchmark_velox.sh --queries "1 6" --device-type cpu
