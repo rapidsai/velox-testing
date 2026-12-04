@@ -81,7 +81,10 @@ jobs:
     needs:
       - resolve-image
       - discover-sanitizer-tests
-    if: ${{ !cancelled() }}
+    if: >-
+      ${{ !cancelled()
+      && needs.resolve-image.result == 'success'
+      && (needs.discover-sanitizer-tests.result == 'success' || needs.discover-sanitizer-tests.result == 'skipped') }}
     runs-on: linux-amd64-gpu-l4-latest-1
     permissions:
       contents: read

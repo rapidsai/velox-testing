@@ -23,7 +23,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: write
-      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -32,12 +31,10 @@ jobs:
           - racecheck
           - synccheck
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
-        with:
-          persist-credentials: false
       - name: Trigger ${{ matrix.tool_name }}
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TOOL_NAME: ${{ matrix.tool_name }}
           VELOX_IMAGE: ${{ github.event.inputs.velox_image }}
         run: |
