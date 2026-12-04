@@ -16,6 +16,11 @@
 #                   (GPU worker started with --no-cpu-fallback only)
 #   scale_factors:  optional list of scale factors, e.g. [10, 100]
 #   match:          optional regex matched (case-insensitive) against the failure message
+#   reference_unavailable: true for a known reference limitation: the query runs, but its
+#                   DuckDB (check: duckdb) or --reference-dir (check: reference) result
+#                   cannot be computed or loaded. Such a query is otherwise incomplete and
+#                   fails the run; only these entries cover it, and they cover nothing else.
+#                   match is then tried against e.g. "DuckDB reference error: ...".
 #   reason:         short description (shown in reports)
 #   issue:          optional link to a tracking issue
 #   repro:          optional minimal SQL that reproduces the failure (shown in the nightly summary)

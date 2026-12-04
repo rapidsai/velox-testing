@@ -11,11 +11,14 @@ optionally written to a file. It has:
   * failures grouped by reason, new failures first: the known-issue reason, else the velox-cudf
     reason from the worker log, else the error. Each group lists the engines and queries, the
     error, the worker log reason, a command to reproduce it, the minimal repro SQL from
-    known_issues.yaml if there is one, and the SQL of one query.
+    known_issues.yaml if there is one, and the SQL of one query;
+  * queries whose requested DuckDB or reference-run result was missing, so they were not
+    compared with it.
 
 --slack-payload writes a short incoming-webhook message: the table, new failures with their
-repro commands, and known issues that now pass. run_tpc_havoc.py writes each run's summary.md
-with the same code. Standard library only, so it runs without the runner's virtual environment.
+repro commands, new queries without their requested reference, and known issues that now pass.
+run_tpc_havoc.py writes each run's summary.md with the same code. Standard library only, so it
+runs without the runner's virtual environment.
 
 Example:
     python nightly_summary.py --run CPU=out/cpu --run GPU=out/gpu --run "GPU no fallback=out/gpu-no-fallback" \\
@@ -111,6 +114,31 @@ def group_failures(runs: list[dict]) -> list[dict]:
     )
 
 
+def group_incomplete(runs: list[dict]) -> list[dict]:
+    """Requested reference checks that could not run, grouped by check and reason: new first."""
+    groups: dict[tuple[str, str], dict] = {}
+    for run in runs:
+        for record in run["queries"]:
+            for entry in record.get("incomplete", []):
+                outcome = record["checks"][entry["check"]]
+                known = outcome.get("known_issue")
+                label = known if isinstance(known, str) and known else normalize_error(outcome.get("message"))
+                group = groups.setdefault(
+                    (entry["check"], label),
+                    {"check": entry["check"], "label": label, "new": False, "engines": defaultdict(list)},
+                )
+                group["new"] |= not entry["known"]
+                group["engines"][run["label"]].append(record["query_id"])
+    return sorted(groups.values(), key=lambda g: (not g["new"], g["check"], g["label"]))
+
+
+def _engine_queries(group: dict, limit: int | None = None) -> str:
+    return "; ".join(
+        f"{label}: {', '.join(q[:limit])}{' ...' if limit and len(q) > limit else ''}"
+        for label, q in group["engines"].items()
+    )
+
+
 def repro_command(run: dict, query_id: str, check: str = "execution") -> str:
     engine = run.get("engine", "unknown")
     start = START_SCRIPTS.get(engine, "start_native_gpu_presto.sh")
@@ -156,15 +184,33 @@ def render_markdown(runs: list[dict], title: str, run_url: str | None = None) ->
             f"| {run['label']} | {c['ok']} / {len(run['queries'])} | {c['wrong']} | {c['errors']} | {new} | {c['known']} |"
         )
     lines.append("")
+    incomplete = group_incomplete(runs)
+    new_incomplete = sum(bool(q.get("has_new_incomplete")) for r in runs for q in r["queries"])
     if missing:
         lines.append(f"**No results from {', '.join(missing)}**: the run stopped before writing summary.json.")
     if has_new:
         new = sum(engine_counts(r)["new"] for r in runs)
         lines.append(f"**{new} {'query' if new == 1 else 'queries'} with new failures.**")
-    elif not missing:
+    if new_incomplete:
+        lines.append(
+            f"**{new_incomplete} {'query' if new_incomplete == 1 else 'queries'} not compared with a requested "
+            "reference** (see below)."
+        )
+    if not (missing or has_new or new_incomplete):
         lines.append(f"No new failures: every failure is listed in `{KNOWN_ISSUES_FILE}`.")
     if passing:
         lines.append(f"Known issues that now pass (remove them from `{KNOWN_ISSUES_FILE}`): {passing}")
+    if incomplete:
+        lines += [
+            "",
+            "### Requested reference checks that did not run",
+            "",
+            "These queries returned a result, but the DuckDB or reference-run result to compare it with is missing.",
+            "",
+        ]
+        for group in incomplete:
+            status = "NEW" if group["new"] else "known"
+            lines.append(f"- [{status}, {group['check']}] {escape(group['label'])}: {_engine_queries(group)}")
     lines += ["", "### Failures by reason", ""] + ([] if groups else ["None.", ""])
     for number, group in enumerate(groups, 1):
         run, record, check = group["example"]
@@ -208,7 +254,8 @@ def render_slack(runs: list[dict], title: str, run_url: str | None = None) -> st
     """Slack mrkdwn: the table, then only what needs action."""
     groups = group_failures(runs)
     missing, has_new, passing = _status(runs, groups)
-    icon = ":red_circle:" if has_new or missing else ":white_check_mark:"
+    new_incomplete = [g for g in group_incomplete(runs) if g["new"]]
+    icon = ":red_circle:" if has_new or missing or new_incomplete else ":white_check_mark:"
     width = max(len(r["label"]) for r in runs)
     lines = [f"{icon} *{_slack_escape(title)}*" + (f" | <{run_url}|run summary>" if run_url else ""), "", "```"]
     lines.append(f"{'Engine':<{width}}  {'OK':>9}  {'Wrong':>5}  {'Errors':>6}  {'New':>3}")
@@ -227,14 +274,18 @@ def render_slack(runs: list[dict], title: str, run_url: str | None = None) -> st
         new_groups = [g for g in groups if g["new"]]
         for group in new_groups[:MAX_SLACK_GROUPS]:
             run, record, check = group["example"]
-            engines = "; ".join(
-                f"{label}: {', '.join(q[:6])}{' ...' if len(q) > 6 else ''}" for label, q in group["engines"].items()
-            )
-            lines.append(f"• {_slack_escape(one_line(group['label'], 150))} ({engines})")
+            lines.append(f"• {_slack_escape(one_line(group['label'], 150))} ({_engine_queries(group, 6)})")
             lines.append(f"   repro: `{repro_command(run, record['query_id'], check)}`")
         if len(new_groups) > MAX_SLACK_GROUPS:
             lines.append(f"... and {len(new_groups) - MAX_SLACK_GROUPS} more reasons in the run summary.")
-    elif not missing:
+    if new_incomplete:
+        lines.append("*Not compared with a requested reference (reference result missing):*")
+        for group in new_incomplete[:MAX_SLACK_GROUPS]:
+            label = _slack_escape(one_line(group["label"], 150))
+            lines.append(f"• {group['check']}: {label} ({_engine_queries(group, 6)})")
+        if len(new_incomplete) > MAX_SLACK_GROUPS:
+            lines.append(f"... and {len(new_incomplete) - MAX_SLACK_GROUPS} more reasons in the run summary.")
+    if not (missing or has_new or new_incomplete):
         lines.append("No new failures.")
     if passing:
         lines.append(f"*Known issues now passing (remove from known_issues.yaml):* {passing}")

@@ -1,7 +1,8 @@
 name: presto-tpc-havoc
 
 # TPC-Havoc correctness run (the TPC-H queries and their BenchBox variants) on the Presto CI images:
-# native CPU, native GPU, and native GPU without CPU fallback. Fails only on failures that are not in
+# native CPU, native GPU, and native GPU without CPU fallback. Fails on failures, and on queries whose
+# DuckDB or CPU-run reference result is missing, that are not in
 # presto/testing/tpc_havoc/known_issues.yaml. The summary goes to the job summary and, with
 # post_to_slack, to Slack.
 
@@ -262,5 +263,5 @@ jobs:
         if: always()
         run: |
           echo "CPU exit: ${CPU_EXIT:-0}, GPU exit: ${GPU_EXIT:-0}," \
-               "GPU no-fallback exit: ${GPU_NO_FALLBACK_EXIT:-0} (1 = new failures, 2 = setup error)"
+               "GPU no-fallback exit: ${GPU_NO_FALLBACK_EXIT:-0} (1 = new failures or missing reference results, 2 = setup error)"
           [[ "${CPU_EXIT:-0}" == "0" && "${GPU_EXIT:-0}" == "0" && "${GPU_NO_FALLBACK_EXIT:-0}" == "0" ]]

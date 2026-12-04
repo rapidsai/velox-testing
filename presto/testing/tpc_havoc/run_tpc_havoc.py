@@ -16,20 +16,26 @@ compared with:
 
 Failures are matched against a known-issues file; the exit code is non-zero only
 for failures that are not known issues (or for any failure with --fail-on-any).
+A query that returns a result but whose requested DuckDB or --reference-dir result
+cannot be computed or loaded is "incomplete": it counts like a failure unless a
+known issue with ``reference_unavailable: true`` covers it, and the summaries list
+it separately from wrong results.
 
 With --worker-log, a query that fails because velox-cudf cannot run part of its plan
 on the GPU (CPU fallback disabled: "Replacement with cuDF operator failed") gets the
 reason the worker logged ("Validation failed at function: ...") as worker_reason, and
 its failures are grouped by that reason.
 
-Exit codes: 0 = no new failures, 1 = new failures, 2 = setup/usage error.
+Exit codes: 0 = no new failures, 1 = new failures or new incomplete queries, 2 = setup/usage error.
 
 Output (under --output-dir[/--tag]):
   queries/<dialect>/<QID>.sql   exact SQL executed
   query_results/<qid>.parquet   Presto results
   duckdb_results/<qid>.parquet  DuckDB reference results (when enabled)
-  summary.json                  per-query status, timings, checks, failures grouped by reason
-  summary.md                    failures by reason with repro commands (nightly_summary.py format)
+  summary.json                  per-query status, timings, checks, failures grouped by reason,
+                                incomplete queries
+  summary.md                    failures by reason with repro commands, incomplete queries
+                                (nightly_summary.py format)
 """
 
 from __future__ import annotations
@@ -62,6 +68,9 @@ import result_utils
 TPCH_TABLES = ("customer", "lineitem", "nation", "orders", "part", "partsupp", "region", "supplier")
 DEFAULT_KNOWN_ISSUES = Path(__file__).resolve().parent / "known_issues.yaml"
 CHECKS = ("execution", "base", "duckdb", "reference")
+# Checks against an independent result that the caller asked for; when the query has a
+# result but the reference does not, the check is "unavailable" and the query incomplete.
+REFERENCE_CHECKS = ("duckdb", "reference")
 # Errors that indicate the coordinator went away; these are recorded as errors
 # and the run continues (the cluster may come back, or every remaining query
 # fails fast with the same grouped message).
@@ -339,6 +348,8 @@ def load_known_issues(path: Path | None) -> list[dict]:
         check = entry.get("check", "any")
         if check != "any" and check not in CHECKS:
             raise ValueError(f"{path}: invalid check {check!r} (expected one of {CHECKS} or 'any')")
+        if entry.get("reference_unavailable") and check not in REFERENCE_CHECKS:
+            raise ValueError(f"{path}: reference_unavailable needs check: {' or '.join(REFERENCE_CHECKS)}: {entry}")
     return entries
 
 
@@ -355,11 +366,20 @@ def _issue_applies(entry: dict, query_id: str, engine: str, scale_factor: float)
 
 
 def match_known_issue(
-    issues: list[dict], query_id: str, check: str, message: str, engine: str, scale_factor: float
+    issues: list[dict],
+    query_id: str,
+    check: str,
+    message: str,
+    engine: str,
+    scale_factor: float,
+    reference_unavailable: bool = False,
 ) -> dict | None:
+    """The first entry covering this failure. A missing reference (``reference_unavailable``) is
+    only covered by entries with ``reference_unavailable: true``, and those cover nothing else."""
     for entry in issues:
         if (
             _issue_applies(entry, query_id, engine, scale_factor)
+            and bool(entry.get("reference_unavailable")) == reference_unavailable
             and entry.get("check", "any") in ("any", check)
             and (not entry.get("match") or re.search(entry["match"], message or "", re.IGNORECASE | re.DOTALL))
         ):
@@ -528,6 +548,7 @@ def run(args) -> int:
                 duck_frame,
                 query.sql["presto"],
                 missing_msg=f"DuckDB reference {duck_result['status']}: {duck_result.get('error_message', '')[:300]}",
+                missing_status="unavailable",
                 types=result_utils.merge_types(column_types.get(qid)),
             )
 
@@ -549,6 +570,7 @@ def run(args) -> int:
                 ref_frame,
                 query.sql["presto"],
                 missing_msg=missing_msg,
+                missing_status="unavailable",
                 types=result_utils.merge_types(column_types.get(qid), (ref_record or {}).get("types")),
             )
 
@@ -566,41 +588,53 @@ def run(args) -> int:
         f"[tpc-havoc] Done: {totals['queries']} queries, {totals['ok']} ok, {totals['error']} error, "
         f"{totals['timeout']} timeout; {totals['failed_queries']} with failures "
         f"({totals['new_failures']} new, {totals['known_failures']} known); "
+        f"{totals['incomplete_queries']} without a requested reference result "
+        f"({totals['new_incomplete']} new, {totals['known_incomplete']} known); "
         f"{len(summary['unexpected_passes'])} known issues passed. Output: {output_dir}"
     )
-    if args.fail_on_any and totals["failed_queries"]:
+    if args.fail_on_any and (totals["failed_queries"] or totals["incomplete_queries"]):
         return 1
-    if totals["new_failures"]:
+    if totals["new_failures"] or totals["new_incomplete"]:
         return 1
     if args.fail_on_unexpected_pass and summary["unexpected_passes"]:
         return 1
     return 0
 
 
-def _check_against(actual, expected, sql, missing_msg, comparator=result_utils.compare, types=None) -> dict:
+def _check_against(
+    actual, expected, sql, missing_msg, comparator=result_utils.compare, types=None, missing_status="not-validated"
+) -> dict:
+    """Compares a result with what it should equal. ``missing_status`` is the status when the
+    query has a result but ``expected`` is missing."""
     if actual is None:
         return {"status": "not-validated", "message": "query has no result"}
     if expected is None:
-        return {"status": "not-validated", "message": missing_msg}
+        return {"status": missing_status, "message": missing_msg}
     passed, message = comparator(actual, expected, sql, types)
     return {"status": "passed"} if passed else {"status": "failed", "message": message}
 
 
 def _classify_failures(record: dict, known_issues: list[dict], engine: str, scale_factor: float) -> None:
-    record["failures"] = []
+    """Sets ``failures`` (checks that failed) and ``incomplete`` (requested reference checks that
+    could not run), each entry marked known or new, plus ``has_new_failure``/``has_new_incomplete``."""
+    record["failures"], record["incomplete"] = [], []
     for check, outcome in record["checks"].items():
-        if outcome["status"] != "failed":
+        unavailable = outcome["status"] == "unavailable"
+        if outcome["status"] != "failed" and not unavailable:
             continue
         issue = match_known_issue(
-            known_issues, record["query_id"], check, outcome.get("message", ""), engine, scale_factor
+            known_issues, record["query_id"], check, outcome.get("message", ""), engine, scale_factor, unavailable
         )
         outcome["known_issue"] = issue.get("reason", True) if issue else None
         if issue and issue.get("repro"):
             outcome["known_issue_repro"] = issue["repro"]
         if issue and issue.get("issue"):
             outcome["known_issue_link"] = issue["issue"]
-        record["failures"].append({"check": check, "known": issue is not None})
+        (record["incomplete"] if unavailable else record["failures"]).append(
+            {"check": check, "known": issue is not None}
+        )
     record["has_new_failure"] = any(not f["known"] for f in record["failures"])
+    record["has_new_incomplete"] = any(not f["known"] for f in record["incomplete"])
     # Known issues that did not reproduce (stale entries).
     record["unexpected_passes"] = []
     for entry in known_issues:
@@ -616,7 +650,12 @@ def _print_progress(index: int, total: int, record: dict) -> None:
     checks = " ".join(
         f"{name}={outcome['status']}" for name, outcome in record["checks"].items() if name != "execution"
     )
-    tag = "NEW-FAIL" if record["has_new_failure"] else ("known-fail" if record["failures"] else "")
+    if record["has_new_failure"]:
+        tag = "NEW-FAIL"
+    elif record["has_new_incomplete"]:
+        tag = "NEW-NO-REFERENCE"
+    else:
+        tag = "known-fail" if record["failures"] or record["incomplete"] else ""
     detail = ""
     if record["status"] != "ok":
         detail = f" [{record.get('error_name')}] {str(record.get('error_message', ''))[:160]}"
@@ -634,7 +673,7 @@ def _build_summary(args, records, scale_factor, started_at, output_dir, dialects
     check_totals = {
         check: {
             status: sum(1 for r in records if r["checks"].get(check, {}).get("status") == status)
-            for status in ("passed", "failed", "not-validated")
+            for status in ("passed", "failed", "unavailable", "not-validated")
         }
         for check in CHECKS
         if any(check in r["checks"] for r in records)
@@ -681,10 +720,25 @@ def _build_summary(args, records, scale_factor, started_at, output_dir, dialects
             "failed_queries": sum(1 for r in records if r["failures"]),
             "new_failures": sum(1 for r in records if r["has_new_failure"]),
             "known_failures": sum(1 for r in records if r["failures"] and not r["has_new_failure"]),
+            "incomplete_queries": sum(1 for r in records if r["incomplete"]),
+            "new_incomplete": sum(1 for r in records if r["has_new_incomplete"]),
+            "known_incomplete": sum(1 for r in records if r["incomplete"] and not r["has_new_incomplete"]),
             "checks": check_totals,
         },
         "unexpected_passes": [
             {"query_id": r["query_id"], "known_issue": p} for r in records for p in r["unexpected_passes"]
+        ],
+        # Queries with a result that was not compared with a requested reference.
+        "incomplete": [
+            {
+                "query_id": r["query_id"],
+                "check": i["check"],
+                "known": i["known"],
+                "message": r["checks"][i["check"]].get("message"),
+                "known_issue": r["checks"][i["check"]].get("known_issue"),
+            }
+            for r in records
+            for i in r["incomplete"]
         ],
         "failure_groups": failure_groups,
         "queries": records,
@@ -761,7 +815,11 @@ def parse_args(argv=None):
     out.add_argument(
         "--known-issues", default=str(DEFAULT_KNOWN_ISSUES), help="YAML file of expected failures ('' to disable)"
     )
-    out.add_argument("--fail-on-any", action="store_true", help="Exit 1 on any failure, including known issues")
+    out.add_argument(
+        "--fail-on-any",
+        action="store_true",
+        help="Exit 1 on any failure or incomplete query, including known issues",
+    )
     out.add_argument(
         "--fail-on-unexpected-pass", action="store_true", help="Exit 1 if a known issue no longer reproduces"
     )
