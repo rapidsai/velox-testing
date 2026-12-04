@@ -60,6 +60,11 @@ export NUM_NODES="${#_worker_nodes[@]}"
 export WORKER_NODE_NAMES="$(printf '%s\n' "${_worker_nodes[@]}")"
 export NUM_WORKERS=$((NUM_NODES * NUM_GPUS_PER_NODE))
 unset _allocated_nodes _worker_nodes
+if [[ "$VARIANT_TYPE" == cpu ]]; then
+    export CPU_WORKERS_PER_NODE="$NUM_GPUS_PER_NODE"
+    export CPU_BIND_NUMA=false
+    [[ "$USE_NUMA" == 1 ]] && export CPU_BIND_NUMA=true
+fi
 
 # Presto configuration
 export PORT="${PORT:-${CLUSTER_DEFAULT_PORT:?CLUSTER_DEFAULT_PORT not set — check cluster_config.env}}"
