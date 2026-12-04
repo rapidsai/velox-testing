@@ -8,6 +8,7 @@ Run with: python -m pytest presto/testing/tpc_havoc/tpc_havoc_runner_test.py
 
 import datetime
 import decimal
+import itertools
 import json
 import sys
 from pathlib import Path
@@ -138,6 +139,149 @@ def test_known_issues_file_parses():
     assert isinstance(issues, list)
 
 
+REFERENCE_LIMITATION = {
+    "query": "Q1",
+    "check": "duckdb",
+    "reference_unavailable": True,
+    "match": "no such function",
+    "reason": "DuckDB lacks f()",
+}
+
+
+def test_missing_reference_is_incomplete_not_a_failure():
+    unavailable = {"status": "unavailable", "message": "DuckDB reference error: boom"}
+    rec = _record("Q1", {"execution": {"status": "passed"}, "duckdb": unavailable})
+    run_tpc_havoc._classify_failures(rec, ISSUES, "cpu", 10)
+    assert rec["incomplete"] == [{"check": "duckdb", "known": False}] and rec["has_new_incomplete"]
+    assert rec["failures"] == [] and not rec["has_new_failure"]
+
+
+def test_query_without_result_is_not_also_incomplete():
+    check_against = run_tpc_havoc._check_against
+    assert check_against(None, None, "", "missing", missing_status="unavailable")["status"] == "not-validated"
+    assert check_against(pd.DataFrame({"x": [1]}), None, "", "missing")["status"] == "not-validated"
+    assert check_against(pd.DataFrame({"x": [1]}), None, "", "missing", missing_status="unavailable") == {
+        "status": "unavailable",
+        "message": "missing",
+    }
+    not_validated = {"status": "not-validated", "message": "query has no result"}
+    checks = {"execution": {"status": "failed", "message": "ERROR"}, "duckdb": not_validated, "base": not_validated}
+    rec = _record("Q1_V1", checks)
+    run_tpc_havoc._classify_failures(rec, [], "cpu", 10)
+    assert rec["failures"] == [{"check": "execution", "known": False}] and rec["incomplete"] == []
+
+
+def test_reference_limitations_and_mismatches_are_matched_separately():
+    match = run_tpc_havoc.match_known_issue
+    issues = [{"query": "Q1", "check": "duckdb", "reason": "mismatch"}, REFERENCE_LIMITATION]
+    assert match(issues, "Q1", "duckdb", "Found 1 mismatch(es)", "cpu", 10)["reason"] == "mismatch"
+    assert match(issues, "Q1", "duckdb", "DuckDB reference error: no such function", "cpu", 10, True) is not None
+    assert match(issues[:1], "Q1", "duckdb", "DuckDB reference error: no such function", "cpu", 10, True) is None
+    assert match(issues[1:], "Q1", "duckdb", "no such function", "cpu", 10) is None
+    assert match(issues[1:], "Q1", "duckdb", "DuckDB reference timeout: ", "cpu", 10, True) is None
+
+    rec = _record("Q1", {"execution": {"status": "passed"}, "duckdb": {"status": "passed"}})
+    run_tpc_havoc._classify_failures(rec, [REFERENCE_LIMITATION], "cpu", 10)
+    assert rec["unexpected_passes"] == ["DuckDB lacks f()"]
+
+
+@pytest.mark.parametrize("check", ["execution", "base", "any"])
+def test_reference_unavailable_needs_a_reference_check(tmp_path, check):
+    path = tmp_path / "known_issues.yaml"
+    path.write_text(json.dumps({"known_issues": [{**REFERENCE_LIMITATION, "check": check}]}))
+    with pytest.raises(ValueError, match="reference_unavailable"):
+        run_tpc_havoc.load_known_issues(path)
+
+
+class _FakePresto:
+    def __init__(self, args):
+        pass
+
+    def preflight(self):
+        return []
+
+    def run(self, sql):
+        return {"status": "ok", "rows": [[1]], "columns": ["x"], "types": ["bigint"], "wall_time_s": 0.0}
+
+
+class _FailingDuckDB:
+    def __init__(self, *args):
+        pass
+
+    def run(self, query):
+        return {"status": "error", "error_name": "BinderException", "error_message": "no such function f"}
+
+
+@pytest.fixture
+def run_q1(tmp_path, monkeypatch):
+    """Runs Q1 against a fake Presto (and a DuckDB that always fails); returns (exit code, summary.json, summary.md)."""
+    query = havoc_queries.HavocQuery("Q1", 1, None, "TPC-H base query", {"presto": "SELECT 1", "duckdb": "SELECT 1"})
+    monkeypatch.setattr(havoc_queries, "generate_queries", lambda scale_factor, dialects: {"Q1": query})
+    monkeypatch.setattr(havoc_queries, "benchbox_version", dict)
+    monkeypatch.setattr(run_tpc_havoc, "PrestoRunner", _FakePresto)
+    monkeypatch.setattr(run_tpc_havoc, "DuckDBReference", _FailingDuckDB)
+    runs = itertools.count()
+
+    def run(*argv, known_issues=()):
+        out = tmp_path / f"out{next(runs)}"
+        issues_file = tmp_path / "known_issues.yaml"
+        issues_file.write_text(json.dumps({"known_issues": list(known_issues)}))
+        args = ["-s", "tpch_sf10", "-e", "cpu", "-o", str(out), "--known-issues", str(issues_file), *argv]
+        code = run_tpc_havoc.run(run_tpc_havoc.parse_args(args))
+        return code, json.loads((out / "summary.json").read_text()), (out / "summary.md").read_text()
+
+    return run
+
+
+def test_run_without_requested_reference_is_unchanged(run_q1):
+    code, summary, markdown = run_q1()
+    assert code == 0 and summary["incomplete"] == [] and summary["totals"]["incomplete_queries"] == 0
+    assert "did not run" not in markdown and "No new failures" in markdown
+
+
+def test_run_fails_when_requested_duckdb_reference_is_missing(run_q1, tmp_path):
+    code, summary, markdown = run_q1("--duckdb-data-dir", str(tmp_path))
+    assert code == 1
+    totals = summary["totals"]
+    assert (totals["new_failures"], totals["new_incomplete"], totals["incomplete_queries"]) == (0, 1, 1)
+    assert totals["checks"]["duckdb"]["unavailable"] == 1
+    [entry] = summary["incomplete"]
+    assert entry["query_id"] == "Q1" and entry["check"] == "duckdb" and not entry["known"]
+    assert entry["message"].startswith("DuckDB reference error: no such function f")
+    assert "**1 query not compared with a requested reference**" in markdown
+    assert "- [NEW, duckdb] DuckDB reference error: no such function f: cpu: Q1" in markdown
+    assert "No new failures" not in markdown
+
+
+def test_run_allows_and_reports_known_reference_limitation(run_q1, tmp_path):
+    code, summary, markdown = run_q1("--duckdb-data-dir", str(tmp_path), known_issues=[REFERENCE_LIMITATION])
+    assert code == 0
+    assert (summary["totals"]["new_incomplete"], summary["totals"]["known_incomplete"]) == (0, 1)
+    assert summary["incomplete"][0]["known"] and summary["incomplete"][0]["known_issue"] == "DuckDB lacks f()"
+    assert "- [known, duckdb] DuckDB lacks f(): cpu: Q1" in markdown and "No new failures" in markdown
+    assert run_q1("--duckdb-data-dir", str(tmp_path), "--fail-on-any", known_issues=[REFERENCE_LIMITATION])[0] == 1
+
+
+def test_run_mismatch_known_issue_does_not_cover_missing_reference(run_q1, tmp_path):
+    mismatch_only = {"query": "Q1", "check": "duckdb", "reason": "rounding"}
+    assert run_q1("--duckdb-data-dir", str(tmp_path), known_issues=[mismatch_only])[0] == 1
+
+
+@pytest.mark.parametrize(
+    ("reference_queries", "message"),
+    [([{"query_id": "Q1", "status": "error"}], "reference run status error"), ([], "Q1 not in reference run")],
+)
+def test_run_fails_when_reference_run_result_is_missing(run_q1, tmp_path, reference_queries, message):
+    reference_dir = tmp_path / "cpu"
+    reference_dir.mkdir()
+    (reference_dir / "summary.json").write_text(json.dumps({"queries": reference_queries}))
+    code, summary, _ = run_q1("--reference-dir", str(reference_dir))
+    assert code == 1
+    assert summary["incomplete"] == [
+        {"query_id": "Q1", "check": "reference", "known": False, "message": message, "known_issue": None}
+    ]
+
+
 CUDF_LOG = """\
 W1 OperatorAdapters.cpp:224] Validation failed at function: canRunOnGPU, reason: Operation is not supported in cuDF \
 execution: FilterProject projections cannot be evaluated by cuDF, PlanNode id: 2
@@ -260,6 +404,20 @@ def test_nightly_summary_slack_lists_only_what_needs_action():
     )
     assert "Presto: dialect" not in text and "Known issues: 1 reason," in text
     assert "*Known issues now passing (remove from known_issues.yaml):* Q16_V6 (CPU)" in text
+
+
+def test_nightly_summary_slack_flags_new_missing_reference():
+    unavailable = {"status": "unavailable", "message": "DuckDB reference timeout: x", "known_issue": None}
+    record = {"query_id": "Q3", "status": "ok", "checks": {"duckdb": unavailable}, "failures": []}
+    record.update(incomplete=[{"check": "duckdb", "known": False}], has_new_incomplete=True)
+    text = nightly_summary.render_slack([_summary_run("GPU", "gpu", [record])], "TPC-Havoc")
+    assert text.startswith(":red_circle:") and "No new failures" not in text
+    assert "• duckdb: DuckDB reference timeout: x (GPU: Q3)" in text
+
+    record.update(incomplete=[{"check": "duckdb", "known": True}], has_new_incomplete=False)
+    assert nightly_summary.render_slack([_summary_run("GPU", "gpu", [record])], "TPC-Havoc").startswith(
+        ":white_check_mark:"
+    )
 
 
 def test_nightly_summary_main_writes_step_summary_and_slack_payload(tmp_path, monkeypatch):
