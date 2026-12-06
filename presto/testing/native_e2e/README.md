@@ -11,10 +11,13 @@ arms, and reports GPU coverage and parity from the results.
 | `gpu-strict` | cuDF on, fallback **off**, `Exchange,MergeExchange` allowlisted | Does it run fully on the GPU? |
 
 A test's results across the arms classify it: **runs fully on GPU** (passes in
-gpu-strict), **needs CPU fallback** (passes gpu, fails gpu-strict: an operator has
+every arm), **needs CPU fallback** (passes gpu, fails gpu-strict: an operator has
 no GPU path), **GPU failure** (passes control, fails gpu even with fallback
 allowed) or **fails in all arms** (a Prestissimo or test issue, not a GPU one). Java Presto is the
-oracle in every arm, as in the upstream suites themselves.
+oracle in every arm, as in the upstream suites themselves. A test skipped in any
+arm, or missing from an arm because that suite wrote no Surefire report
+(**incomplete coverage**), is reported as such and counts as neither a pass nor
+in any of those categories.
 
 ## Requirements
 
@@ -32,7 +35,10 @@ SUITES_OVERRIDE=TestPrestoNativeJoinQueries ARMS=gpu SKIP_SMOKE=1 presto/scripts
 ```
 
 Each suite leaves `<OUT_DIR>/<arm>/<Suite>.log`, `<Suite>.surefire.xml` and
-`<Suite>.worker/` (gzipped worker logs). A smoke gate (TPC-H on GPU) aborts the
+`<Suite>.worker/` (gzipped worker logs). The suite's Surefire report is deleted
+before each Maven invocation, so a suite that exits before writing one has no
+`.surefire.xml` and is shown as incomplete coverage, never with an earlier
+arm's result. A smoke gate (TPC-H on GPU) aborts the
 run early if the image cannot run on the GPU at all.
 
 ## Read the results

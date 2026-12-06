@@ -20,13 +20,18 @@
   &base=<id>&target=<id>, &suite=<Suite>.
 
   Arms are whatever the folder names are. When the arms "control", "gpu" and
-  "gpu-strict" are all present, each test is classified across them:
-    fully-gpu     passes on gpu-strict: runs fully on the GPU
-    fallback      passes on gpu, fails on gpu-strict: needs CPU fallback (an operator has no GPU path)
+  "gpu-strict" are all present, each test is classified across them (first match
+  wins, as in compare_arms.py):
+    incomplete    no report from some arm: the arm exited early or was not run
+    skip          skipped in some arm
+    both          fails on control and gpu: a Prestissimo or test issue, not a GPU one
     gpu-specific  passes on control, fails on gpu even with fallback allowed: a GPU failure
-    both          fails on control too: a Prestissimo or test issue, not a GPU one
-  and parity = gpu passes / control passes. Any other arm set still gets per-arm
-  pass/fail tables and the cross-run diff.
+    control-only  passes on gpu, fails on control
+    fallback      passes on gpu, fails on gpu-strict: needs CPU fallback (an operator has no GPU path)
+    fully-gpu     passes in every arm: runs fully on the GPU
+  and parity = gpu passes / control passes over suites with both reports. Skipped
+  tests are never passes. Any other arm set still gets per-arm pass/fail tables
+  and the cross-run diff.
 -->
 <html lang="en">
 <head>
@@ -169,10 +174,11 @@ const CLASS_META = {
   "both":         { color: "var(--status-neutral)", icon: "–", label: "Fails in all arms",    note: "fails with cuDF off as well: a Prestissimo or test issue, not a GPU one" },
   "control-only": { color: "var(--status-neutral)", icon: "–", label: "Fails only in control", note: "passes on GPU, fails on the CPU worker" },
   "gpu-specific": { color: "var(--status-serious)", icon: "▲", label: "GPU failure",          note: "passes on control, fails on gpu even with CPU fallback allowed: a cuDF defect (fallback is decided at plan time; run-time GPU errors are not rescued)" },
-  "skip":         { color: "var(--status-neutral)", icon: "–", label: "Skipped",              note: "not run in some arm" },
+  "skip":         { color: "var(--status-neutral)", icon: "–", label: "Skipped",              note: "skipped in some arm, so it has no result to attribute" },
+  "incomplete":   { color: "var(--status-neutral)", icon: "○", label: "Incomplete coverage",  note: "no report from some arm: it exited before writing one, or was not run" },
 };
 // Keeps the two closest hues (warning, serious) apart in a stacked bar.
-const CLASS_ORDER = ["fully-gpu", "fallback", "both", "control-only", "skip", "gpu-specific"];
+const CLASS_ORDER = ["fully-gpu", "fallback", "both", "control-only", "skip", "incomplete", "gpu-specific"];
 const RESULT_META = {
   pass: { color: "var(--status-good)",    icon: "●", label: "pass" },
   fail: { color: "var(--status-serious)", icon: "▲", label: "fail" },
@@ -313,7 +319,16 @@ async function ingestManifest(url) {
 function addSummary(runId, summary, lazy, meta) {
   if (!RUNS.has(runId)) RUNS.set(runId, { id: runId, arms: new Map(), files: 0 });
   const run = RUNS.get(runId);
+  run.missing ??= new Map();
   for (const [suite, data] of Object.entries(summary.suites || {})) {
+    // Schema 2+ lists the arms without a report; the others have one, even if it names no test.
+    if (data.missing_reports) {
+      for (const arm of summary.arms || []) {
+        if (!run.arms.has(arm)) run.arms.set(arm, new Map());
+        if (!data.missing_reports.includes(arm) && !run.arms.get(arm).has(suite)) run.arms.get(arm).set(suite, new Map());
+      }
+      if (data.missing_reports.length) run.missing.set(suite, data.missing_reports);
+    }
     for (const [test, entry] of Object.entries(data.tests || {})) {
       for (const arm of Object.keys(entry).filter((k) => k !== "time")) {
         if (!run.arms.has(arm)) run.arms.set(arm, new Map());
@@ -385,7 +400,8 @@ const sortedRunIds = () => [...RUNS.keys()].sort();
 // Derived numbers
 // ---------------------------------------------------------------------------
 function armsOf(run) { return [...run.arms.keys()].sort((a, b) => STD_ARMS.indexOf(a) - STD_ARMS.indexOf(b) || a.localeCompare(b)); }
-function suitesOf(run) { const s = new Set(); for (const m of run.arms.values()) for (const k of m.keys()) s.add(k); return [...s].sort(); }
+// Includes suites listed in a summary with no report from any arm.
+function suitesOf(run) { const s = new Set(run.missing?.keys()); for (const m of run.arms.values()) for (const k of m.keys()) s.add(k); return [...s].sort(); }
 function hasStdArms(run) { return STD_ARMS.every((a) => run.arms.has(a)); }
 
 function statusOf(run, arm, suite, test) {
@@ -402,7 +418,8 @@ function testsOf(run, suite) {
 
 function classify(run, suite, test) {
   const c = statusOf(run, "control", suite, test), g = statusOf(run, "gpu", suite, test), st = statusOf(run, "gpu-strict", suite, test);
-  if ([c, g, st].some((x) => x === "skip" || x === "none")) return "skip";
+  if ([c, g, st].includes("none")) return "incomplete";
+  if ([c, g, st].includes("skip")) return "skip";
   if (g === "fail" && c === "fail") return "both";
   if (g === "fail") return "gpu-specific";
   if (c === "fail") return "control-only";
@@ -414,28 +431,36 @@ function suiteStats(run, suite) {
   const arms = armsOf(run);
   const tests = testsOf(run, suite);
   const perArm = {};
+  // "run" counts executed tests (pass + fail); skips are never in it.
   for (const a of arms) {
     const m = run.arms.get(a).get(suite);
     perArm[a] = { run: 0, fail: 0, pass: 0, skip: 0, present: !!m };
     if (!m) continue;
-    for (const t of m.values()) { perArm[a].run += 1; perArm[a][t.status] += 1; }
+    for (const t of m.values()) perArm[a][t.status] += 1;
+    perArm[a].run = perArm[a].pass + perArm[a].fail;
   }
   const classes = Object.fromEntries(CLASS_ORDER.map((k) => [k, 0]));
   if (hasStdArms(run)) for (const t of tests) classes[classify(run, suite, t)] += 1;
-  const parity = (perArm.control?.pass && perArm.gpu) ? perArm.gpu.pass / perArm.control.pass : null;
-  return { tests: tests.length, perArm, classes, parity };
+  const bothReports = !!(perArm.control?.present && perArm.gpu?.present);
+  const parity = bothReports && perArm.control.pass ? perArm.gpu.pass / perArm.control.pass : null;
+  return { tests: tests.length, perArm, classes, parity, bothReports };
 }
 
 function runTotals(run) {
   const arms = armsOf(run);
-  const tot = { tests: 0, perArm: Object.fromEntries(arms.map((a) => [a, { run: 0, pass: 0, fail: 0, skip: 0 }])), classes: Object.fromEntries(CLASS_ORDER.map((k) => [k, 0])) };
+  const tot = { tests: 0, perArm: Object.fromEntries(arms.map((a) => [a, { run: 0, pass: 0, fail: 0, skip: 0, missing: 0 }])), classes: Object.fromEntries(CLASS_ORDER.map((k) => [k, 0])) };
+  const parityPass = { control: 0, gpu: 0 };
   for (const s of suitesOf(run)) {
     const st = suiteStats(run, s);
     tot.tests += st.tests;
-    for (const a of arms) for (const k of ["run", "pass", "fail", "skip"]) tot.perArm[a][k] += st.perArm[a][k];
+    for (const a of arms) {
+      for (const k of ["run", "pass", "fail", "skip"]) tot.perArm[a][k] += st.perArm[a][k];
+      if (!st.perArm[a].present) tot.perArm[a].missing += 1;
+    }
     for (const k of CLASS_ORDER) tot.classes[k] += st.classes[k];
+    if (st.bothReports) { parityPass.control += st.perArm.control.pass; parityPass.gpu += st.perArm.gpu.pass; }
   }
-  tot.parity = tot.perArm.control?.pass ? (tot.perArm.gpu?.pass ?? 0) / tot.perArm.control.pass : null;
+  tot.parity = parityPass.control ? parityPass.gpu / parityPass.control : null;
   return tot;
 }
 
@@ -455,7 +480,8 @@ function tile(label, value, note, color, icon, hero, deltaHtml) {
 function armTile(arm, c, parity) {
   const m = ARM_META[arm];
   const rate = c.run ? c.pass / c.run : null;
-  const note = `${c.pass} pass · ${c.fail} fail${c.skip ? ` · ${c.skip} skipped` : ""} of ${c.run}` +
+  const note = `${c.pass} pass · ${c.fail} fail of ${c.run} run${c.skip ? ` · ${c.skip} skipped` : ""}` +
+    (c.missing ? ` · no report for ${c.missing} suite${c.missing === 1 ? "" : "s"}` : "") +
     (parity != null ? ` · parity vs control ${fmtPct(parity)}` : "");
   return tile(m ? `${m.title} — ${m.sub}` : arm, fmtPct(rate), note, null, null, arm === "gpu");
 }
@@ -488,6 +514,8 @@ function renderRunView() {
       ${tile("GPU failures", `${tot.classes["gpu-specific"]}`, "pass on control, fail on gpu even with CPU fallback allowed — the fix list", CLASS_META["gpu-specific"].color, "▲")}
       ${tile("Needs CPU fallback", `${tot.classes["fallback"]}`, "pass on gpu, fail on gpu-strict — operators without a GPU path (coverage backlog)", CLASS_META["fallback"].color, "◐")}
       ${tile("Fails in all arms", `${tot.classes["both"]}`, "fails with cuDF off as well — a Prestissimo or test issue, not a GPU one", CLASS_META["both"].color, "–")}
+      ${tot.classes["incomplete"] || arms.some((a) => tot.perArm[a].missing) ? tile("Incomplete coverage", `${tot.classes["incomplete"]}`,
+        "tests without a report from some arm — the arm exited early or was not run; counted in no other tile", CLASS_META["incomplete"].color, "○") : ""}
     </div>`;
   }
 
@@ -497,8 +525,8 @@ function renderRunView() {
   const short = (n) => n.replace(/^TestPrestoNative/, "").replace(/Queries|Parquet\w*|Using\w+|Thrift|JSON/g, "") || n;
   const armCell = (st, a) => {
     const c = st.perArm[a];
-    if (!c.present) return `<td class="num">—</td>`;
-    return `<td class="num" title="${esc(armTitle(a))}: ${c.pass} pass, ${c.fail} fail of ${c.run}">` +
+    if (!c.present) return `<td class="num" title="${esc(armTitle(a))}: no report (incomplete coverage)">no report</td>`;
+    return `<td class="num" title="${esc(armTitle(a))}: ${c.pass} pass, ${c.fail} fail of ${c.run} run${c.skip ? `, ${c.skip} skipped` : ""}">` +
       `${c.pass} / ${c.fail ? `<strong>${c.fail}</strong>` : "0"} <span class="kv">· ${c.run ? (100 * c.pass / c.run).toFixed(0) : "—"}%</span></td>`;
   };
   const body = rows.map(({ s, st }) => {
@@ -511,7 +539,7 @@ function renderRunView() {
       <td class="num">${st.classes["gpu-specific"]}</td><td class="num">${st.classes["fallback"]}</td><td class="num">${st.classes["both"]}</td>` : ""}
     </tr>`;
   }).join("");
-  const legend = std ? `<div class="legend">${["fully-gpu", "gpu-specific", "fallback", "both"].map((k) =>
+  const legend = std ? `<div class="legend">${["fully-gpu", "gpu-specific", "fallback", "both", "skip", "incomplete"].map((k) =>
     `<span class="item"><span class="swatch" style="background:${CLASS_META[k].color}"></span>${esc(CLASS_META[k].icon)} ${esc(CLASS_META[k].label)} — <span class="sub">${esc(CLASS_META[k].note)}</span></span>`).join("")}</div>` : "";
   const table = `<h2>Suites — worst first</h2><div class="sub">Per arm: tests passed / failed and pass rate. Click a suite for every test's result.</div>${legend}
     <div class="matrix-wrap" style="margin-top:10px"><table><thead><tr><th>Suite</th>${arms.map((a) => `<th class="num" title="${esc(armTitle(a))}">${armLabel(a)}<br><span class="sub" style="font-weight:400">pass / fail · rate</span></th>`).join("")}

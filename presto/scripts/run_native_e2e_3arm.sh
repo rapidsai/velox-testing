@@ -81,6 +81,16 @@ provenance(){
   } > "$f"
 }
 
+# surefire_reports <suite>: existing Surefire reports for the suite, one per line.
+# -Dtest takes the simple class name; the report is TEST-<Suite>.xml or
+# TEST-<package>.<Suite>.xml.
+surefire_reports(){
+  local f
+  for f in "$PRESTO_DIR/$MODULE"/target/surefire-reports/TEST-{,*.}"$1".xml; do
+    [ -f "$f" ] && printf '%s\n' "$f"
+  done
+}
+
 # run_suite <arm-dir> <suite> <extra -D args...>
 run_suite(){
   local dir=$1 suite=$2; shift 2
@@ -92,6 +102,12 @@ run_suite(){
   # DATA_DIR/<format>; if that path does not exist yet Docker creates it as root
   # and the Java side then fails with "Mkdirs failed to create .../hive_data".
   mkdir -p "$DATA_DIR/PARQUET"
+  # Surefire writes the report only when the suite finishes, so a leftover one
+  # from the previous arm (or an earlier run into the same OUT_DIR) would be
+  # taken as this run's result if Maven exits early.
+  local xml stale=()
+  mapfile -t stale < <(surefire_reports "$suite")
+  rm -f -- "${stale[@]}" "$dir/$suite.surefire.xml"
   (cd "$PRESTO_DIR" && timeout 3600 ./mvnw -B test -pl "$MODULE" -Dtest="$suite" \
       -DfailIfNoTests=false -Dsurefire.failIfNoSpecifiedTests=false \
       -DstorageFormat=PARQUET -DDATA_DIR="$DATA_DIR" \
@@ -107,18 +123,18 @@ run_suite(){
     done
     gzip -f "$dir/$suite.worker"/*.out
   fi
-  # Keep the Surefire XML too: it is the only artefact that names every test
-  # method (the Maven log names only failures) and carries per-test durations.
   # Keep the Surefire XML verbatim: it is the only artefact that names every test
   # method (the Maven log names only failures) and carries per-test durations,
-  # failure messages and traces.
-  local xml
-  for xml in "$PRESTO_DIR/$MODULE"/target/surefire-reports/TEST-*"$suite".xml; do
-    [ -f "$xml" ] && cp "$xml" "$dir/$suite.surefire.xml"
-  done
-  local summary
+  # failure messages and traces. Without one the suite has no result in this
+  # arm, which compare_arms.py and the viewer report as incomplete coverage.
+  local report=""
+  while IFS= read -r xml; do
+    cp "$xml" "$dir/$suite.surefire.xml" && report=1
+  done < <(surefire_reports "$suite")
+  local summary missing=""
   summary=$(grep -E 'Tests run:.*Failures' "$dir/$suite.log" | tail -1 | sed 's/\[ERROR\] //;s/\[INFO\] //')
-  say "  [$(basename "$dir")] $suite: ${summary:-NO SUMMARY (mvn exit $rc)}"
+  [ -n "$report" ] || missing="; NO SUREFIRE REPORT (incomplete coverage)"
+  say "  [$(basename "$dir")] $suite: ${summary:-NO SUMMARY (mvn exit $rc)}${missing}"
 }
 
 run_arm(){ # arm name, then -D args

@@ -49,11 +49,14 @@ def provenance(run_dir: pathlib.Path) -> dict:
 
 
 def publish_run(run_dir: pathlib.Path, site: pathlib.Path) -> dict | None:
-    xml_files = sorted(p for arm in ARMS for p in (run_dir / arm).glob("*.surefire.xml"))
-    if not xml_files:
-        print(f"  {run_dir.name}: no Surefire XML, skipped", file=sys.stderr)
+    # A suite log without its XML is a suite that wrote no report; the run is still published
+    # so that suite shows as incomplete coverage rather than dropping out of the history.
+    if not any((run_dir / arm).glob("*.log") for arm in ARMS):
+        print(f"  {run_dir.name}: no suite logs, skipped", file=sys.stderr)
         return None
+    xml_files = sorted(p for arm in ARMS for p in (run_dir / arm).glob("*.surefire.xml"))
     dest = site / "runs" / run_dir.name
+    dest.mkdir(parents=True, exist_ok=True)
     for src in xml_files:
         (dest / src.parent.name).mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dest / src.parent.name / src.name)
