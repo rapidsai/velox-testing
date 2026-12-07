@@ -37,13 +37,8 @@ def drop_cache_once(request):
 
 @pytest.fixture(scope="module")
 def benchmark_queries(request):
-    if request.node.obj.BENCHMARK_TYPE == "custom":
+    benchmark_type = request.node.obj.BENCHMARK_TYPE
+    if benchmark_type == "custom":
         return get_queries("custom", request.config.getoption("--queries-file"))
-    # Requested here rather than as arguments so that a custom run does not set up the TPC fixtures.
-    tpch_queries = request.getfixturevalue("tpch_queries")
-    tpcds_queries = request.getfixturevalue("tpcds_queries")
-    if request.node.obj.BENCHMARK_TYPE == "tpch":
-        return tpch_queries
-    else:
-        assert request.node.obj.BENCHMARK_TYPE == "tpcds"
-        return tpcds_queries
+    # Requested by name so that a run sets up only the fixture of its own benchmark type.
+    return request.getfixturevalue(f"{benchmark_type}_queries")

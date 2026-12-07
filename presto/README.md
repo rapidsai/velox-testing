@@ -131,7 +131,7 @@ The `custom` benchmark type runs your own queries against any existing schema. P
 }
 ```
 
-Query IDs are also used in file names: they must be unique ignoring case and must not contain `/`. Each value is a single SQL statement that is sent as is, so leave out the trailing semicolon.
+Query IDs are also used on the command line and in file names: they may contain only letters, digits, `_` and `-`, and must be unique ignoring case. Each value is a single SQL statement that is sent as is, so leave out the trailing semicolon.
 
 ```bash
 ./run_benchmark.sh -b custom --queries-file /path/to/queries.json -s <your_schema>

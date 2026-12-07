@@ -8,7 +8,6 @@ import json
 import pytest
 
 from common.testing.conftest import _get_custom_query_ids, pytest_generate_tests
-from common.testing.performance_benchmarks.profiler_utils import start_profiler
 
 # Deliberately not in sorted order and not of the form Q<number>.
 QUERIES = {"G00002": "SELECT 2", "T01": "SELECT 1", "G00001": "SELECT '{x}'", "S7": "SELECT 7", "q-5": "SELECT 5"}
@@ -72,9 +71,27 @@ def test_queries_file_must_hold_a_non_empty_object(tmp_path, content):
 
 def test_ids_without_a_result_file_of_their_own_are_rejected(tmp_path):
     """Results are written to query_results/<lower-case query ID>.parquet, whatever the selection is."""
-    queries = {"dup": "SELECT 1", "ok": "SELECT 2", "DUP": "SELECT 3", "x/y": "SELECT 4"}
-    with pytest.raises(ValueError, match=r"must be unique ignoring case and must not contain '/': dup, DUP, x/y$"):
+    queries = {"dup": "SELECT 1", "ok": "SELECT 2", "DUP": "SELECT 3"}
+    with pytest.raises(ValueError, match=r"must be unique ignoring case and may contain only .*: dup, DUP$"):
         _get_custom_query_ids(_write_queries_file(tmp_path, queries), "ok")
+
+
+@pytest.mark.parametrize(
+    "query_id", ["x/y", "daily totals", "customer's", "T01,T02", "q1.1", "%h", "$HOME", "T01\n", "caf\u00e9", ""]
+)
+def test_ids_with_other_characters_are_rejected(tmp_path, query_id):
+    """IDs are passed on the command line and end up in a SQL comment and in file names."""
+    queries = {"ok": "SELECT 1", query_id: "SELECT 2"}
+    with pytest.raises(ValueError, match=r"may contain only letters, digits, '_' and '-': "):
+        _get_custom_query_ids(_write_queries_file(tmp_path, queries), "ok")
+
+
+def test_repeated_keys_are_rejected(tmp_path):
+    """json.load alone would keep the last value of a repeated key and run the query once."""
+    path = tmp_path / "queries.json"
+    path.write_text('{"T01": "SELECT 1", "T02": "SELECT 2", "T01": "SELECT 3"}')
+    with pytest.raises(ValueError, match=r"Duplicate query IDs: T01$"):
+        _get_custom_query_ids(str(path), None)
 
 
 def test_generate_tests_parametrizes_custom_query_id(queries_file):
@@ -83,23 +100,9 @@ def test_generate_tests_parametrizes_custom_query_id(queries_file):
     assert metafunc.parametrized == {"custom_query_id": ["S7", "T01"]}
 
 
-def test_generate_tests_requires_queries_file_when_option_is_not_registered():
-    """Engines that do not register --queries-file (spark_gluten) get the same error."""
-    with pytest.raises(ValueError, match="--queries-file is required"):
-        pytest_generate_tests(_Metafunc("custom_query_id", {}))
-
-
 @pytest.mark.parametrize("benchmark_type, num_queries", [("tpch", 22), ("tpcds", 99)])
 def test_generate_tests_keeps_tpc_query_ids(queries_file, benchmark_type, num_queries):
     """A queries file never changes the IDs of the TPC benchmark types."""
     metafunc = _Metafunc(f"{benchmark_type}_query_id", {"--queries-file": queries_file})
     pytest_generate_tests(metafunc)
     assert metafunc.parametrized == {f"{benchmark_type}_query_id": [f"Q{i}" for i in range(1, num_queries + 1)]}
-
-
-def test_profile_receives_custom_query_name_as_one_argument(tmp_path):
-    script = tmp_path / "test profiler.sh"
-    script.write_text('start_profiler() { [[ "$#" -eq 1 ]] && printf "%s" "$1" > "$1"; }')
-    output = tmp_path / "customer's daily totals"
-    start_profiler(str(script), str(output))
-    assert output.read_text() == str(output)

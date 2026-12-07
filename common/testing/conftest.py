@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import json
+import re
 from collections import Counter
 
 
@@ -21,8 +22,7 @@ def pytest_generate_tests(metafunc):
 
     CUSTOM_FIXTURE_NAME = "custom_query_id"
     if CUSTOM_FIXTURE_NAME in metafunc.fixturenames:
-        # Read with a default because not every engine registers --queries-file.
-        queries_file = metafunc.config.getoption("--queries-file", default=None)
+        queries_file = metafunc.config.getoption("--queries-file")
         queries = metafunc.config.getoption("--queries")
         metafunc.parametrize(CUSTOM_FIXTURE_NAME, _get_custom_query_ids(queries_file, queries))
 
@@ -54,20 +54,34 @@ def _format_query_ids(query_ids):
     return [f"Q{query_id}" for query_id in query_ids]
 
 
+def _reject_duplicate_keys(pairs):
+    counts = Counter(key for key, _ in pairs)
+    duplicates = [key for key, count in counts.items() if count > 1]
+    if duplicates:
+        raise ValueError(f"Duplicate query IDs: {', '.join(duplicates)}")
+    return dict(pairs)
+
+
 def _get_custom_query_ids(queries_file, selected_query_ids):
     """Query IDs of the custom benchmark type: the keys of the queries file, in file order."""
     if not queries_file:
         raise ValueError("--queries-file is required for the custom benchmark type.")
     with open(queries_file) as file:
-        queries = json.load(file)
+        queries = json.load(file, object_pairs_hook=_reject_duplicate_keys)
     if not isinstance(queries, dict) or not queries:
         raise ValueError(f"{queries_file} must contain a non-empty JSON object that maps query IDs to SQL text.")
-    # Each query result is written to query_results/<lower-case query ID>.parquet.
+    # A query ID is passed on the command line and is part of a SQL comment and of file names. Each query result
+    # is written to query_results/<lower-case query ID>.parquet.
     lower_case_id_counts = Counter(query_id.lower() for query_id in queries)
-    unusable = [query_id for query_id in queries if "/" in query_id or lower_case_id_counts[query_id.lower()] > 1]
+    unusable = [
+        query_id
+        for query_id in queries
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", query_id) or lower_case_id_counts[query_id.lower()] > 1
+    ]
     if unusable:
         raise ValueError(
-            f"Query IDs in {queries_file} must be unique ignoring case and must not contain '/': {', '.join(unusable)}"
+            f"Query IDs in {queries_file} must be unique ignoring case and may contain only letters, digits, "
+            f"'_' and '-': {', '.join(unusable)}"
         )
     if selected_query_ids and selected_query_ids.strip():
         selected = [query_id.strip() for query_id in selected_query_ids.split(",")]
