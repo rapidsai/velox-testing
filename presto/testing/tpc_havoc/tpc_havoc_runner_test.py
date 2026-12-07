@@ -10,7 +10,9 @@ import datetime
 import decimal
 import itertools
 import json
+import subprocess
 import sys
+import types
 from pathlib import Path
 
 import pandas as pd
@@ -39,6 +41,46 @@ def test_select_group_and_variant_adds_base():
 def test_select_rejects_unknown(spec):
     with pytest.raises(ValueError):
         havoc_queries.select_query_ids(ALL_IDS, spec)
+
+
+@pytest.fixture
+def fake_benchbox(monkeypatch):
+    """A BenchBox 0.5.1 module whose install metadata (direct_url.json) the test sets."""
+    vendor = types.SimpleNamespace(_runtime_pin={"version": "30.31.0.1"})
+    benchbox = types.SimpleNamespace(__version__="0.5.1", _vendor=vendor)
+    monkeypatch.setitem(sys.modules, "benchbox", benchbox)
+    monkeypatch.setitem(sys.modules, "benchbox._vendor", vendor)
+
+    def install(direct_url):
+        metadata = types.SimpleNamespace(read_text=lambda name: json.dumps(direct_url))
+        monkeypatch.setattr(havoc_queries, "distribution", lambda name: metadata)
+
+    return install
+
+
+def test_benchbox_version_of_wheel_install(fake_benchbox):
+    url = "https://files.pythonhosted.org/packages/benchbox-0.5.1-py3-none-any.whl"
+    fake_benchbox({"url": url, "archive_info": {}})
+    assert havoc_queries.benchbox_version() == {
+        "version": "0.5.1",
+        "commit": None,
+        "source": url,
+        "sqlglot": "30.31.0.1",
+    }
+
+
+def test_benchbox_version_of_editable_install_reads_its_own_checkout(fake_benchbox, tmp_path):
+    git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+    head = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    fake_benchbox({"url": f"file://{tmp_path}", "dir_info": {"editable": True}})
+    assert havoc_queries.benchbox_version() == {
+        "version": "0.5.1",
+        "commit": head,
+        "source": str(tmp_path),
+        "sqlglot": "30.31.0.1",
+    }
 
 
 def test_infer_scale_factor():
@@ -137,6 +179,19 @@ def test_classify_failures_new_known_and_unexpected_pass():
 def test_known_issues_file_parses():
     issues = run_tpc_havoc.load_known_issues(run_tpc_havoc.DEFAULT_KNOWN_ISSUES)
     assert isinstance(issues, list)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "GENERIC_INTERNAL_ERROR: allowCpuFallback Replacement with cuDF operator failed: strict mode rejects operator",
+        "GENERIC_INTERNAL_ERROR: !isPureCpuOperator Replacement with cuDF operator failed",
+    ],
+)
+def test_default_known_issues_match_both_cudf_replacement_errors(message):
+    issues = run_tpc_havoc.load_known_issues(run_tpc_havoc.DEFAULT_KNOWN_ISSUES)
+    assert run_tpc_havoc.match_known_issue(issues, "Q1_V10", "execution", message, "gpu-no-fallback", 10)
+    assert run_tpc_havoc.match_known_issue(issues, "Q1_V10", "execution", message, "gpu", 10) is None
 
 
 REFERENCE_LIMITATION = {

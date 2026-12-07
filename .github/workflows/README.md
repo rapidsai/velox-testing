@@ -139,7 +139,7 @@ The pipeline is split into focused reusable workflows:
 | `velox-test.yml` | Runs Velox CPU and GPU tests against built images |
 | `velox-benchmark.yml` | Runs TPC-H GPU benchmarks against built Velox images using `benchmark_velox.sh --image` |
 | `presto-test.yml` | Runs Presto smoke tests and TPC-H/TPC-DS integration tests against built images |
-| `presto-tpc-havoc.yml` | Runs the TPC-H queries and their TPC-Havoc variants on the native CPU and GPU workers (GPU also without CPU fallback), validated against DuckDB and the CPU run; fails only on failures not in `presto/testing/tpc_havoc/known_issues.yaml` |
+| `presto-tpc-havoc.yml` | Runs the TPC-H queries and their TPC-Havoc variants on the native CPU and GPU workers (GPU also without CPU fallback), validated against DuckDB and the CPU run; fails on failures, and on queries whose DuckDB or CPU-run result is missing, that are not in `presto/testing/tpc_havoc/known_issues.yaml` |
 
 `velox-test.yml`, `velox-benchmark.yml`, `presto-test.yml`, and `presto-tpc-havoc.yml` all support `workflow_dispatch` for standalone runs. Dispatch inputs use the same commit/date/build-variant components as reusable workflow calls, plus an optional `run_id` that is required when testing images from manual builds (`build_variant: manual`).
 

@@ -16,7 +16,8 @@ Usage: $0 -s SCHEMA [-e ENGINE] [OPTIONS]
 
 Runs the TPC-Havoc benchmark (BenchBox) against a running Presto cluster: every selected TPC-H base
 query and its semantically equivalent variants run sequentially, and each result is validated against
-its base query (optionally also against DuckDB and an earlier run, e.g. GPU vs CPU). Failures not in
+its base query (optionally also against DuckDB and an earlier run, e.g. GPU vs CPU). Failures, and
+queries whose requested DuckDB or earlier-run result is missing, that are not in
 presto/testing/tpc_havoc/known_issues.yaml make the script exit with 1 (2 = setup/usage error).
 Results go to <output-dir>/<tag>/summary.{json,md}. A query that fails because velox-cudf cannot run
 part of its plan gets the reason from the worker logs (\${LOGS_DIR:-presto/scripts/presto_logs}).
@@ -32,7 +33,7 @@ Main options (every option of presto/testing/tpc_havoc/run_tpc_havoc.py is accep
     --known-issues FILE, --timeout SECONDS, --session KEY=VALUE, --fail-on-any, --worker-log GLOB
 
 Options of this script:
-    --benchbox-path DIR     Install BenchBox from a local checkout (editable) instead of the pinned commit.
+    --benchbox-path DIR     Install BenchBox from a local checkout (editable) instead of the pinned release.
     --reuse-venv            Reuse the Python virtual environment (.tpc_havoc_venv) if it exists, and keep it.
     --skip-worker-check     Don't wait for a worker node to register with the coordinator.
     -h, --help              Show this help message.

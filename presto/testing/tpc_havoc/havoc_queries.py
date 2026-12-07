@@ -24,7 +24,6 @@ import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from importlib.metadata import distribution
-from pathlib import Path
 
 BASE_DIALECT = "netezza"  # BenchBox's TPC base dialect (see get_tpc_base_dialect)
 
@@ -93,21 +92,26 @@ def select_query_ids(all_ids: list[str], filter_spec: str | None) -> list[str]:
 
 
 def benchbox_version() -> dict[str, str | None]:
-    """BenchBox version and the commit the SQL comes from: the pinned source archive, a VCS
-    install, or the git checkout of an editable (--benchbox-path) install."""
+    """BenchBox version, where it was installed from, the bundled SQLGlot that translated the
+    SQL, and the commit for a source-archive, VCS or editable (--benchbox-path) install."""
     import benchbox
-    import sqlglot
+    from benchbox import _vendor
 
-    info = {"version": getattr(benchbox, "__version__", None), "commit": None, "sqlglot": sqlglot.__version__}
+    info = {
+        "version": getattr(benchbox, "__version__", None),
+        "commit": None,
+        "source": None,
+        "sqlglot": _vendor._runtime_pin.get("version"),
+    }
     try:
         direct_url = json.loads(distribution("benchbox").read_text("direct_url.json") or "{}")
-        info["source"] = direct_url.get("url")
-        archive = re.search(r"/archive/([0-9a-f]{40})", direct_url.get("url", ""))
-        info["commit"] = (direct_url.get("vcs_info") or {}).get("commit_id") or (archive and archive.group(1))
     except Exception:
-        pass
-    if info["commit"] is None:
-        repo = str(Path(benchbox.__file__).resolve().parent.parent)
+        direct_url = {}
+    info["source"] = direct_url.get("url")
+    archive = re.search(r"/archive/([0-9a-f]{40})", direct_url.get("url", ""))
+    info["commit"] = (direct_url.get("vcs_info") or {}).get("commit_id") or (archive and archive.group(1))
+    if info["commit"] is None and (direct_url.get("dir_info") or {}).get("editable"):
+        repo = direct_url["url"].removeprefix("file://")
         try:
             git = functools.partial(subprocess.run, capture_output=True, text=True, check=True)
             info["commit"] = git(["git", "-C", repo, "rev-parse", "HEAD"]).stdout.strip()

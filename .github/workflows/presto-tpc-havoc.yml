@@ -152,7 +152,8 @@ jobs:
         working-directory: presto/scripts
         run: |
           ./generate_presto_config.sh
-          ./patch_ci_configs.sh ../docker/config/generated/cpu
+          ./patch_ci_configs.sh ../docker/config/generated/cpu \
+            --extra-overrides-file ../docker/config/ci/coordinator_native_cpu_overrides.properties
           ./setup_benchmark_tables.sh -b tpch -s "${SCHEMA_NAME}" -d "${DATA_DIR_NAME}"
 
       - name: Start Presto cluster (native CPU)
@@ -173,6 +174,8 @@ jobs:
         run: ./stop_presto.sh
 
       # ---------------------------------------------------------------- GPU run
+      # The GPU runs use the CPU query memory limits: operators that fall back to the CPU use host
+      # memory, which counts toward these limits, and some variants need more than the GPU default.
       - name: Start Presto cluster (native GPU)
         env:
           VARIANT_TYPE: gpu
@@ -181,7 +184,8 @@ jobs:
         working-directory: presto/scripts
         run: |
           ./generate_presto_config.sh
-          ./patch_ci_configs.sh ../docker/config/generated/gpu
+          ./patch_ci_configs.sh ../docker/config/generated/gpu \
+            --extra-overrides-file ../docker/config/ci/coordinator_native_cpu_overrides.properties
           ./start_native_gpu_presto.sh --num-workers 1 --skip-generate-config
 
       - name: Run TPC-Havoc (GPU, validated against DuckDB and the CPU run)
@@ -206,7 +210,8 @@ jobs:
         working-directory: presto/scripts
         run: |
           ./generate_presto_config.sh
-          ./patch_ci_configs.sh ../docker/config/generated/gpu
+          ./patch_ci_configs.sh ../docker/config/generated/gpu \
+            --extra-overrides-file ../docker/config/ci/coordinator_native_cpu_overrides.properties
           ./start_native_gpu_presto.sh --num-workers 1 --skip-generate-config
 
       - name: Run TPC-Havoc (GPU without CPU fallback, validated against DuckDB and the CPU run)
