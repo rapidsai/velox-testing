@@ -16,7 +16,7 @@ Ensure you have the following directory structure:
 ├─ base_directory/
   ├─ velox-testing           # https://github.com/rapidsai/velox-testing
   ├─ presto                  # https://github.com/prestodb/presto
-  ├─ velox                   # https://github.com/facebookincubator/velox
+  ├─ velox                   # https://github.com/velox-foundation/velox
 ```
 
 All three repositories must be checked out as sibling directories. **Important:** Please use compatible commit hashes/branches across these repositories. There is no formal public matrix yet—refer to release notes, this README, and instructions in the dependent repositories for guidance.
@@ -239,7 +239,7 @@ cd velox-testing/presto/scripts
 - [Main Repository README](https://github.com/rapidsai/velox-testing/blob/main/README.md)
 - [NVIDIA Blog: GPU-Native Velox and cuDF](https://developer.nvidia.com/blog/accelerating-large-scale-data-analytics-with-gpu-native-velox-and-nvidia-cudf/)
 - [Presto Official Documentation](https://prestodb.io/)
-- [Velox Documentation](https://facebookincubator.github.io/velox/)
+- [Velox Documentation](https://velox-foundation.github.io/velox/)
 
 ## Contributing
 

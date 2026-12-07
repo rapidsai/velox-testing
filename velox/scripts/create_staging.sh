@@ -13,7 +13,7 @@ usage() {
 Velox Staging Branch Creator
 
 Creates a staging branch by merging PRs from the NVIDIA libcudf project
-board (Velox Staging = Staging) that target facebookincubator/velox.
+board (Velox Staging = Staging) that target velox-foundation/velox.
 Target path: ${DEFAULT_TARGET_PATH}
 
 Examples:
@@ -35,7 +35,7 @@ fi
 
 exec "${PARENT_SCRIPT}" \
   --target-path "${DEFAULT_TARGET_PATH}" \
-  --base-repository "facebookincubator/velox" \
+  --base-repository "velox-foundation/velox" \
   --base-branch "main" \
   --target-branch "staging" \
   "$@"

@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       base_repository:
-        description: 'Base repository (e.g., facebookincubator/velox)'
+        description: 'Base repository (e.g., velox-foundation/velox)'
         type: string
         required: true
       base_branch:

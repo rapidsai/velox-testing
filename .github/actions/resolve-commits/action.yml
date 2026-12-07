@@ -6,9 +6,9 @@ description: >
 
 inputs:
   velox_repository:
-    description: 'Velox repository (e.g. facebookincubator/velox)'
+    description: 'Velox repository (e.g. velox-foundation/velox)'
     required: false
-    default: 'facebookincubator/velox'
+    default: 'velox-foundation/velox'
   velox_commit:
     description: 'Velox commit SHA, branch, or "presto-pinned"'
     required: false

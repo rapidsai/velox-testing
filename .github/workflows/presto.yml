@@ -23,7 +23,7 @@ on:
         description: 'Velox repository'
         type: string
         required: false
-        default: 'facebookincubator/velox'
+        default: 'velox-foundation/velox'
       velox_commit: &velox_commit
         description: 'Velox commit SHA, branch, or "presto-pinned"'
         type: string

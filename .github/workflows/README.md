@@ -48,7 +48,7 @@ The staging workflows create branches that aggregate PRs from upstream repositor
 
 | Input | Description | Required |
 |-------|-------------|----------|
-| `base_repository` | Upstream repository to sync from (e.g., `facebookincubator/velox`) | Yes |
+| `base_repository` | Upstream repository to sync from (e.g., `velox-foundation/velox`) | Yes |
 | `base_branch` | Branch from base repository (e.g., `main`) | Yes |
 | `target_repository` | Fork repository to push staging branch to | Yes |
 | `target_branch` | Name of the staging branch to create | Yes |
@@ -107,7 +107,7 @@ Multi-arch (amd64/arm64) Docker images for Velox and Presto are built and publis
 
   | Variant | Velox | Presto |
   |---------|-------|--------|
-  | `upstream` | `facebookincubator/velox:main` | `prestodb/presto:master` |
+  | `upstream` | `velox-foundation/velox:main` | `prestodb/presto:master` |
   | `pinned` | Presto's pinned Velox submodule | `prestodb/presto:master` |
 ### CI Image Pipeline
 

@@ -24,7 +24,7 @@ jobs:
       variant_label: upstream
       presto_repository: prestodb/presto
       presto_commit: master
-      velox_repository: facebookincubator/velox
+      velox_repository: velox-foundation/velox
       velox_commit: main
       run_tests: true
       build_type: nightly
@@ -43,7 +43,7 @@ jobs:
       variant_label: pinned
       presto_repository: prestodb/presto
       presto_commit: master
-      velox_repository: facebookincubator/velox
+      velox_repository: velox-foundation/velox
       velox_commit: presto-pinned
       run_tests: true
       build_type: nightly
