@@ -71,7 +71,8 @@ for severity, a rule's source, or its rationale, see `velox-review-kb.md`.
 - `VELOX_ASSERT_THROW(expr, "message")`, not `EXPECT_THROW`.
 - No `TestValue` where the public API can test the behavior.
 - `/*argName=*/value` for constant arguments; hard-coded values explained.
-- New sources are listed in `CMakeLists.txt`, in alphabetical order.
+- New sources, libraries, and test targets are listed in `CMakeLists.txt` in
+  alphabetical order, next to related entries.
 
 ## Scope
 
@@ -89,6 +90,6 @@ for severity, a rule's source, or its rationale, see `velox-review-kb.md`.
 | Performance    | Representative workload; gain justifies the complexity; no new hot-path copies or allocations; adaptive behavior over a new config knob; no regressions elsewhere. |
 | New public API | `///` docs on every public item; no leaked internals or testing-only seams.                                                                                     |
 | Refactor       | Existing tests unchanged, or changes justified; no behavior change.                                                                                             |
-| New function   | 🔴 Semantics match the reference engine's linked docs (Spark: 3.5, ANSI off); type dispatch covers exactly the registered signatures; corner-case tests; expression fuzzer run; `.rst` entry under `velox/docs/functions/`, in alphabetical order. |
+| New function   | 🔴 Semantics match the reference engine's linked docs (Spark: 3.5, ANSI off); type dispatch covers exactly the registered signatures; corner-case tests; expression fuzzer run where mainline has one (not yet for cuDF); `.rst` entry under `velox/docs/functions/`, in alphabetical order. |
 | Tests only     | Tests verify semantics, not the current implementation; fast, isolated, repeatable.                                                                             |
 | Docs only      | Matches current code; examples correct; claims backed by evidence.                                                                                              |

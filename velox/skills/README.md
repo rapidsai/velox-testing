@@ -51,8 +51,9 @@ It compares your branch against upstream `main` — the remote whose URL is
 named it — and reviews committed, uncommitted, and new untracked files
 together. It first explores freely, reading whole files, base classes, and
 sibling components rather than only the diff. It then finishes with a fixed
-checklist of findings that recur in Velox reviews. Findings come in one fixed format, numbered and graded 🔴/🟡/🟢, and
-at the end it offers to apply the ones you pick.
+checklist of findings that recur in Velox reviews. Findings come in one fixed
+format, numbered and graded 🔴/🟡/🟢, and at the end it offers to apply the
+ones you pick.
 
 **It is read-only until you ask for fixes.** It does not run `git fetch` or any
 other git write, and it never commits or pushes. If your upstream ref is stale

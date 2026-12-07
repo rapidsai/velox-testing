@@ -125,6 +125,8 @@ Then ask of the change:
 - Which paths across components and connectors skip the new logic, such as
   filter-only columns, or Iceberg where Hive is handled?
 - Is each guard or fallback the narrowest correct one, not over-conservative?
+- Is this change the second copy of an existing pattern? Should it share one
+  helper or rule?
 - Do arguments with side effects depend on evaluation order?
 - Does type dispatch cover exactly what the docs and declared signatures allow?
 - Can older builds still read what this writes, on the wire or on disk?

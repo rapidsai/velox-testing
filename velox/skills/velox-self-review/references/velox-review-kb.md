@@ -115,7 +115,8 @@ allocations to performance-sensitive code.
 
 Ask for a fuzzer run for new scalar functions (`velox_expression_fuzzer_test`
 is mandatory) and for changes to expression evaluation, casting, serialization,
-input validation, or parsing.
+input validation, or parsing. Ask only where the component has a fuzzer in Velox
+mainline: cuDF does not yet (`velox/experimental/cudf/README.md`).
 
 ## Judgment areas
 
