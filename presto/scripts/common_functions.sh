@@ -22,18 +22,22 @@ function capture_build_provenance() {
   VELOX_REPO=$(_strip_url_credentials "$(git -C "${repo_root}/../velox" remote get-url origin 2>/dev/null || echo "")")
 }
 
+# Set PRESTO_LOG_TAIL_LINES=all to print complete logs.
 function print_presto_container_status_and_logs() {
+  local -r tail_lines="${PRESTO_LOG_TAIL_LINES:-500}"
+
   # log container status (whether running or not)
   echo "############ Docker Container Status ############"
-  docker ps -a
+  docker ps -a --filter name=presto
 
   # dump each container's log
-  echo "############ Docker Logs ############"
-  local CONTAINERS=$(docker ps -a --format '{{.Names}}')
-  while IFS= read -r CONTAINER; do
-    echo "############ Log for Container '${CONTAINER}' ############"
-    docker logs ${CONTAINER}
-  done <<< ${CONTAINERS}
+  echo "############ Docker Logs (last ${tail_lines} lines) ############"
+  local container
+  docker ps -a --filter name=presto --format '{{.Names}}' | while IFS= read -r container; do
+    [[ -n "${container}" ]] || continue
+    echo "############ Log for Container '${container}' ############"
+    docker logs --timestamps --tail "${tail_lines}" "${container}" 2>&1
+  done
   echo "############ End of Docker Logs ############"
 }
 
