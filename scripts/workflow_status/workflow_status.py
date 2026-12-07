@@ -65,12 +65,14 @@ environment variables:
   GH_HTTP_TIMEOUT=N            gh HTTP timeout in seconds (default: 60)
 
   CLAUDE_BIN                   Claude CLI binary (default: claude)
-  CLAUDE_MODEL                 Claude model to use (default: opus)
-  ANTHROPIC_API_KEY            API key for Claude analysis
+  CLAUDE_MODEL                 Hub model id (default: azure/anthropic/claude-opus-5)
+  ANTHROPIC_BASE_URL           Inference Hub root (default: https://inference-api.nvidia.com)
+  ANTHROPIC_AUTH_TOKEN         Bearer token for Inference Hub (preferred)
+  NVIDIA_API_KEY / NGC_API_KEY Fallback if ANTHROPIC_AUTH_TOKEN is unset
 
 examples:
   python %(prog)s --run-id 23729840879
-  python %(prog)s --run-id 23729840879 --job-id 12345678
+  python %(prog)s --run-id 23729840879 --claude-model <hub-model-id>
   python %(prog)s --run-id 23729840879 --slack --output report.json
   python %(prog)s --run-id 23729840879 --no-cause --no-fix
 """,
@@ -83,6 +85,21 @@ examples:
     p.add_argument("--print-logs", action="store_true", default=False, help="print failed log tails for each failure")
     p.add_argument("--no-cause", action="store_true", default=False, help="disable AI cause analysis")
     p.add_argument("--no-fix", action="store_true", default=False, help="disable AI fix suggestions")
+    p.add_argument(
+        "--anthropic-base-url",
+        default="https://inference-api.nvidia.com",
+        help="Inference Hub root URL (default: https://inference-api.nvidia.com; do not include /v1)",
+    )
+    p.add_argument(
+        "--claude-model",
+        default="",
+        help="Model id passed to claude --model (overrides CLAUDE_MODEL)",
+    )
+    p.add_argument(
+        "--claude-bin",
+        default="",
+        help="Claude CLI binary (overrides CLAUDE_BIN; default: claude)",
+    )
     return p.parse_args()
 
 
@@ -128,7 +145,7 @@ def _process_failed_job(
             job_log_content,
             since_date,
             config,
-            prefix="    \u2022 ",
+            prefix="\u2022 ",
         )
 
     stacktraces: list[tuple[str, str, str]] = []
@@ -334,16 +351,16 @@ def main() -> None:
                     tracker.record_dedup_skip(len(dup_indices))
                     dup_buf = OutputBuffer()
                     dup_buf.print()
-                    dup_buf.print("  _Same error also appears in:_")
+                    dup_buf.print("_Same error also appears in:_")
                     for di in dup_indices:
                         dup_job = failed_jobs[di]
                         dup_name = dup_job.get("name", "unknown")
                         dup_job_id = dup_job.get("databaseId", "")
                         if dup_job_id and run_url:
                             dup_url = f"{run_url}/job/{dup_job_id}"
-                            dup_buf.print(f"  \u2022 `{dup_name}` \u2192 {dup_url}")
+                            dup_buf.print(f"\u2022 `{dup_name}` \u2192 {dup_url}")
                         else:
-                            dup_buf.print(f"  \u2022 `{dup_name}`")
+                            dup_buf.print(f"\u2022 `{dup_name}`")
                     detail_text += dup_buf.text()
 
                 results_map[didx] = detail_text

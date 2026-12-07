@@ -1,21 +1,21 @@
 CREATE TABLE hive.{schema}.store (
-    s_store_sk INTEGER,
+    s_store_sk BIGINT,
     s_store_id VARCHAR,
     s_rec_start_date DATE,
     s_rec_end_date DATE,
-    s_closed_date_sk INTEGER,
+    s_closed_date_sk BIGINT,
     s_store_name VARCHAR,
-    s_number_employees INTEGER,
-    s_floor_space INTEGER,
+    s_number_employees BIGINT,
+    s_floor_space BIGINT,
     s_hours VARCHAR,
     s_manager VARCHAR,
-    s_market_id INTEGER,
+    s_market_id BIGINT,
     s_geography_class VARCHAR,
     s_market_desc VARCHAR,
     s_market_manager VARCHAR,
-    s_division_id INTEGER,
+    s_division_id BIGINT,
     s_division_name VARCHAR,
-    s_company_id INTEGER,
+    s_company_id BIGINT,
     s_company_name VARCHAR,
     s_street_number VARCHAR,
     s_street_name VARCHAR,
@@ -26,6 +26,6 @@ CREATE TABLE hive.{schema}.store (
     s_state VARCHAR,
     s_zip VARCHAR,
     s_country VARCHAR,
-    s_gmt_offset DOUBLE,
-    s_tax_percentage DOUBLE
-) WITH (FORMAT = 'PARQUET', EXTERNAL_LOCATION = 'file:{file_path}')
+    s_gmt_offset DECIMAL(5,2),
+    s_tax_percentage DECIMAL(5,2)
+) WITH (FORMAT = 'PARQUET', EXTERNAL_LOCATION = '{location}')

@@ -30,6 +30,28 @@ def strip_log_prefixes(raw: str) -> str:
     return "\n".join(_strip_gh_log_prefix(line) for line in raw.splitlines())
 
 
+# ---- Markdown fence stripping ---------------------------------------------
+
+_CODE_FENCE_LINE = re.compile(r"^\s*(?:```|~~~)\s*\w*\s*$")
+
+
+def strip_code_fences(text: str) -> str:
+    """Remove markdown code-fence markers from *text*.
+
+    AI responses sometimes wrap an extracted stacktrace in their own ``` fence.
+    Nesting that inside the report's own fence renders as an empty code block
+    with the real stacktrace spilling out below it, so fence-only lines are
+    dropped and any leftover inline ``` is neutralised to keep the enclosing
+    fence balanced.
+    """
+    lines = []
+    for line in text.splitlines():
+        if _CODE_FENCE_LINE.match(line):
+            continue
+        lines.append(line.replace("```", ""))
+    return "\n".join(lines)
+
+
 # ---- GTest patterns -------------------------------------------------------
 
 _GTEST_RUN = re.compile(r"^\[ RUN\s+\]")
@@ -79,6 +101,7 @@ def extract_relevant_failures(raw_log: str) -> str:
 
 def _extract_gtest_blocks(lines: list[str]) -> str:
     result_parts: list[str] = []
+    ctest_parts: list[str] = []
     in_block = False
     block_lines: list[str] = []
     seen_tests: set[str] = set()
@@ -121,15 +144,20 @@ def _extract_gtest_blocks(lines: list[str]) -> str:
             continue
 
         if _CTEST_SUMMARY.match(line):
-            result_parts.append(line)
+            ctest_parts.append(line)
             continue
         if _CTEST_FAILED_LIST.match(line):
             in_ctest = True
         if in_ctest:
-            result_parts.append(line)
+            ctest_parts.append(line)
             continue
 
-    return "\n".join(result_parts) if result_parts else ""
+    # The CTest footer only names the failing target. When a GTest block was
+    # captured it restates that same failure without adding a cause, so keeping
+    # it would spend a second AI call to describe one failure twice.
+    if result_parts:
+        return "\n".join(result_parts)
+    return "\n".join(ctest_parts)
 
 
 def _extract_error_lines(
