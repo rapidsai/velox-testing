@@ -8,7 +8,14 @@ arms, and reports GPU coverage and parity from the results.
 | --- | --- | --- |
 | `control` | cuDF off | Does Prestissimo itself pass? Must be green or nothing else is attributable. |
 | `gpu` | cuDF on, CPU fallback on | Does it work for a user? **Parity** = gpu passes / control passes. |
-| `gpu-strict` | cuDF on, fallback **off**, `Exchange,MergeExchange` allowlisted | Does it run fully on the GPU? |
+| `gpu-strict` | cuDF on, fallback **off**: no CPU fallback except remote `Exchange`/`MergeExchange`, accepted by the test plugin | Does it run fully on the GPU? |
+
+This deployment keeps remote exchanges on the CPU (`cudf.exchange=false`). Both
+GPU arms load prestodb's test-only cuDF CPU exchange plugin
+(`presto_cudf_cpu_exchange_adapter_plugin`) through `-DpluginDirectory`, so the
+two GPU arms differ only in fallback. The plugin keeps `Exchange` and
+`MergeExchange` on the CPU and strict mode accepts them. The control arm never
+loads it: a worker with the plugin and cuDF off refuses to start.
 
 A test's results across the arms classify it: **runs fully on GPU** (passes in
 every arm), **needs CPU fallback** (passes gpu, fails gpu-strict: an operator has
@@ -21,9 +28,15 @@ in any of those categories.
 
 ## Requirements
 
-- The presto and velox changes that make this possible (property-driven
-  `PrestoNativeQueryRunnerUtils`, `cudf.allowed_cpu_operators` + fallback
-  telemetry in velox-cudf); the GPU worker image must be built from them.
+- A presto checkout with prestodb/presto#28659 (property-driven
+  `PrestoNativeQueryRunnerUtils`, `-DpluginDirectory` and the CPU exchange
+  plugin), and a GPU worker image built from it.
+  `presto/docker/native_build.dockerfile` builds the plugin with `presto_server`
+  (its ABI follows the Velox build) when the checkout has it, and installs it to
+  `/opt/presto-test-plugins/cudf-cpu-exchange/`, outside the worker's default
+  plugin directory. The runner copies it out of the image. For an image without
+  the plugin, the runner skips `gpu-strict`, records it as `skipped_arms` in
+  `PROVENANCE.txt`, and exits 3 after the other arms.
 - A GPU host with Docker, JDK 17 and the presto checkout as `../presto`.
 
 ## Run
@@ -39,7 +52,13 @@ Each suite leaves `<OUT_DIR>/<arm>/<Suite>.log`, `<Suite>.surefire.xml` and
 before each Maven invocation, so a suite that exits before writing one has no
 `.surefire.xml` and is shown as incomplete coverage, never with an earlier
 arm's result. A smoke gate (TPC-H on GPU) aborts the
-run early if the image cannot run on the GPU at all.
+run early if the image cannot run on the GPU at all, or if the worker never
+logs that it registered the plugin.
+
+The fallback histogram in `compare_arms.py` counts the cuDF driver adapter's
+`Replacement Failed Operator:` warnings in the gpu arm's worker logs, with the
+`Replacement Failed Reason:` that follows each one. Operators the plugin keeps
+on the CPU log no such warning.
 
 ## Read the results
 

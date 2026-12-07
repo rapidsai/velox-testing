@@ -189,7 +189,7 @@ const STD_ARMS = ["control", "gpu", "gpu-strict"];
 const ARM_META = {
   "control":    { title: "control",    sub: "cuDF off",                 note: "Prestissimo baseline: the CPU worker" },
   "gpu":        { title: "gpu",        sub: "cuDF on, CPU fallback on", note: "what a user gets: an operator without a GPU path runs on the CPU" },
-  "gpu-strict": { title: "gpu-strict", sub: "cuDF on, no CPU fallback", note: "only Exchange/MergeExchange may run on the CPU; anything else fails the query" },
+  "gpu-strict": { title: "gpu-strict", sub: "cuDF on, no CPU fallback", note: "only remote Exchange/MergeExchange may run on the CPU, kept there by the test plugin; anything else fails the query" },
 };
 const armLabel = (a) => ARM_META[a] ? `${esc(ARM_META[a].title)}<br><span class="sub" style="font-weight:400">${esc(ARM_META[a].sub)}</span>` : esc(a);
 const armTitle = (a) => ARM_META[a] ? `${a} — ${ARM_META[a].sub}: ${ARM_META[a].note}` : a;
@@ -491,7 +491,8 @@ function metaHtml(meta) {
   if (!meta) return "";
   const short = (v) => String(v || "").replace(/^sha256:/, "").split(" ")[0].slice(0, 12);
   const items = [["image", (meta.image || "").split(" ")[0]], ["velox", short(meta["velox-testing.velox.sha"] || meta.velox)],
-                 ["presto", short(meta["velox-testing.presto.sha"] || meta.presto)], ["CPU allowlist", meta.allowed_cpu_ops]];
+                 ["presto", short(meta["velox-testing.presto.sha"] || meta.presto)],
+                 ["CPU exchange plugin", meta.cpu_exchange_plugin && meta.cpu_exchange_plugin.split("/").pop()], ["skipped arms", meta.skipped_arms]];
   return items.filter(([, v]) => v).map(([k, v]) => `<span>${esc(k)}: <code>${esc(v)}</code></span>`).join("");
 }
 

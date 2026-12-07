@@ -21,13 +21,16 @@ Per test method, from its pass / fail / skip state in each arm (first match wins
     needs CPU fallback  passes in gpu, fails in gpu-strict   -> some operator has no GPU
                                                                 path yet (coverage gap)
     runs fully on GPU   passes in every arm                  -> no CPU operator besides
-                                                                the allowlisted exchange
+                                                                the remote exchanges the
+                                                                test plugin keeps on CPU
 
 Headline metric: parity = passing(gpu) / passing(control), over the suites with a
 report from both arms. A skipped test is never a pass.
 
 The worker logs saved next to each suite log give the per-operator fallback
-histogram for the gpu arm (the operator names in `cuDF fallback:` lines).
+histogram for the gpu arm, from the cuDF driver adapter's `Replacement Failed
+Operator:` warnings, and the reasons from the `Replacement Failed Reason:` line
+that follows each one where the worker logs it.
 
     python3 presto/testing/native_e2e/compare_arms.py --root <results dir> [--json out.json]
 """
@@ -44,7 +47,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 # Bump when the JSON layout changes.
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 ROOT = None  # --root is required
 ARMS = ("control", "gpu", "gpu-strict")
@@ -53,13 +56,14 @@ CATEGORIES = ("incomplete", "skip", "both", "gpu-specific", "control-only", "fal
 # A test name that repeats within one report keeps its worst status.
 SEVERITY = {"pass": 0, "skip": 1, "fail": 2}
 
-# Emitted by velox ToCudf.cpp for every operator left on the CPU that is not
-# allowlisted; the allowlisted ones log "stays on CPU (listed in" at INFO.
-FALLBACK_LINE = re.compile(r"cuDF fallback: task (\S+) operator (\w+)\[")
-ALLOWLISTED_LINE = re.compile(r"cuDF: task (\S+) operator (\w+)\[\d+\] stays on CPU")
-# Pre-feature worker builds only print this; kept so an old image still yields
-# a histogram.
-LEGACY_FALLBACK_LINE = re.compile(r"Replacement Failed Operator: (\w+)\[")
+# Velox ToCudf.cpp warns with these, in this order and from one thread, for
+# every operator left on the CPU without an adapter that keeps it there.
+# Workers that predate the reason line log only the operator.
+FAILED_OPERATOR_LINE = re.compile(r"Replacement Failed Operator: (\w+)\[")
+FAILED_REASON_LINE = re.compile(r"Replacement Failed Reason: (.*)")
+# Thread id in the glog prefix ("W20261207 11:52:15.123456   220 ToCudf.cpp:333] "),
+# which pairs a reason with its operator when drivers interleave.
+GLOG_THREAD = re.compile(r"^[IWEF]\d{4,8} [\d:.]+\s+(\d+) ")
 
 
 # Data-provider tests carry their arguments in the test name, e.g.
@@ -152,7 +156,7 @@ def analyze_suite(root: pathlib.Path, suite: str) -> dict:
     def named(arm: str, status: str) -> list[str]:
         return sorted(name for name, result in (reports[arm] or {}).items() if result["status"] == status)
 
-    declined, allowlisted = fallback_histogram(root / "gpu" / f"{suite}.worker")
+    operators, reasons = fallback_histogram(root / "gpu" / f"{suite}.worker")
     return {
         "test_count": len(tests),
         "missing_reports": [arm for arm in ARMS if reports[arm] is None],
@@ -167,29 +171,31 @@ def analyze_suite(root: pathlib.Path, suite: str) -> dict:
         "fallback_dependent": by_category["fallback"],
         "incomplete": by_category["incomplete"],
         "parity": parity,
-        "fallback_operators": dict(declined.most_common()),
-        "allowlisted_operators": dict(allowlisted.most_common()),
+        "fallback_operators": dict(operators.most_common()),
+        "fallback_reasons": {op: dict(reasons[op].most_common()) for op, _ in operators.most_common() if op in reasons},
         "tests": tests,
     }
 
 
-def fallback_histogram(worker_dir: pathlib.Path) -> tuple[collections.Counter, collections.Counter]:
-    """(declined operators, allowlisted operators) counted over a suite's worker logs."""
-    declined: collections.Counter = collections.Counter()
-    allowlisted: collections.Counter = collections.Counter()
+def fallback_histogram(worker_dir: pathlib.Path) -> tuple[collections.Counter, dict[str, collections.Counter]]:
+    """(operators left on the CPU, {operator: reasons}) counted over a suite's worker logs."""
+    operators: collections.Counter = collections.Counter()
+    reasons: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
     if not worker_dir.exists():
-        return declined, allowlisted
+        return operators, reasons
     for f in sorted(worker_dir.iterdir()):
         opener = gzip.open if f.suffix == ".gz" else open
+        pending: dict[str, str] = {}  # thread id -> operator awaiting its reason
         with opener(f, "rt", errors="replace") as fh:
-            text = fh.read()
-        tagged = FALLBACK_LINE.findall(text)
-        if tagged:
-            declined.update(op for _task, op in tagged)
-        else:
-            declined.update(LEGACY_FALLBACK_LINE.findall(text))
-        allowlisted.update(op for _task, op in ALLOWLISTED_LINE.findall(text))
-    return declined, allowlisted
+            for line in fh:
+                thread = GLOG_THREAD.match(line)
+                key = thread.group(1) if thread else ""
+                if m := FAILED_OPERATOR_LINE.search(line):
+                    operators[m.group(1)] += 1
+                    pending[key] = m.group(1)
+                elif (m := FAILED_REASON_LINE.search(line)) and key in pending:
+                    reasons[pending.pop(key)][m.group(1).strip()] += 1
+    return operators, reasons
 
 
 def parse_provenance(path: pathlib.Path) -> dict:
@@ -302,6 +308,8 @@ def main(argv: list[str] | None = None) -> int:
         "parity": parity,
     }
 
+    if skipped_arms := report["provenance"].get("skipped_arms"):
+        print(f"\nArms skipped by the runner: {skipped_arms}")
     if report["totals"]["incomplete_suites"]:
         print("\nIncomplete coverage — no Surefire report (the arm exited before writing one, or was not run):")
         for suite, arms in report["totals"]["incomplete_suites"].items():
@@ -325,6 +333,8 @@ def main(argv: list[str] | None = None) -> int:
         ops = report["suites"][suite]["fallback_operators"]
         if ops:
             print(f"  {suite:<44} " + ", ".join(f"{k}={v}" for k, v in ops.items()))
+        for op, reasons in report["suites"][suite]["fallback_reasons"].items():
+            print(f"    {op}: " + "; ".join(f"{k} ({v})" for k, v in reasons.items()))
 
     print("\nFails in all arms — Prestissimo or test issue; not a GPU bug:")
     for suite in suites:

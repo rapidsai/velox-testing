@@ -3,6 +3,7 @@
 
 """Unit tests for compare_arms.py's per-test attribution, on synthetic Surefire XML."""
 
+import gzip
 import json
 import xml.etree.ElementTree as ET
 
@@ -69,6 +70,65 @@ def test_missing_report_is_incomplete_coverage(tmp_path, capsys):
     assert totals["incomplete_suites"] == {SUITE: ["gpu-strict"]}
     assert "no report" in out
     assert f"{SUITE:<44} gpu-strict" in out
+
+
+def test_skipped_arm_from_provenance_is_reported(tmp_path, capsys):
+    _write_arm(tmp_path, "control", [PASS])
+    _write_arm(tmp_path, "gpu", [PASS])
+    (tmp_path / "PROVENANCE.txt").write_text("skipped_arms: gpu-strict (image has no plugin)\n")
+
+    summary, out = _run(tmp_path, capsys)
+
+    assert summary["provenance"]["skipped_arms"] == "gpu-strict (image has no plugin)"
+    assert summary["suites"][SUITE]["missing_reports"] == ["gpu-strict"]
+    assert "Arms skipped by the runner: gpu-strict (image has no plugin)" in out
+
+
+def _write_worker_log(root, text):
+    worker_dir = root / "gpu" / f"{SUITE}.worker"
+    worker_dir.mkdir(parents=True, exist_ok=True)
+    with gzip.open(worker_dir / "worker0.worker.0.out.gz", "wt") as fh:
+        fh.write(text)
+
+
+def test_fallback_histogram_counts_replacement_failures_with_reasons(tmp_path, capsys):
+    for arm in compare_arms.ARMS:
+        _write_arm(tmp_path, arm, [PASS])
+    # Two drivers interleave; each reason belongs to the operator logged by the same thread.
+    _write_worker_log(
+        tmp_path,
+        "W20261207 11:52:15.100000   220 ToCudf.cpp:333] Replacement Failed Operator: Window[5] 2\n"
+        "W20261207 11:52:15.100001   221 ToCudf.cpp:333] Replacement Failed Operator: TopNRowNumber[7] 3\n"
+        "W20261207 11:52:15.100002   220 ToCudf.cpp:334] Replacement Failed PlanNode: -- Window[5]\n"
+        "W20261207 11:52:15.100003   221 ToCudf.cpp:336] Replacement Failed Reason: no cuDF adapter\n"
+        "W20261207 11:52:15.100004   220 ToCudf.cpp:336] Replacement Failed Reason: declined by adapter Window\n"
+        "W20261207 11:52:16.000000   220 ToCudf.cpp:333] Replacement Failed Operator: Window[9] 2\n"
+        "W20261207 11:52:16.000001   220 ToCudf.cpp:336] Replacement Failed Reason: declined by adapter Window\n"
+        "I20261207 11:52:16.000002    66 Other.cpp:1] Replacement Failed Reason: unpaired, ignored\n",
+    )
+
+    summary, out = _run(tmp_path, capsys)
+
+    suite = summary["suites"][SUITE]
+    assert suite["fallback_operators"] == {"Window": 2, "TopNRowNumber": 1}
+    assert suite["fallback_reasons"] == {
+        "Window": {"declined by adapter Window": 2},
+        "TopNRowNumber": {"no cuDF adapter": 1},
+    }
+    assert "allowlisted_operators" not in suite
+    assert "Window=2, TopNRowNumber=1" in out
+    assert "    Window: declined by adapter Window (2)" in out
+
+
+def test_fallback_histogram_without_reason_lines(tmp_path, capsys):
+    for arm in compare_arms.ARMS:
+        _write_arm(tmp_path, arm, [PASS])
+    _write_worker_log(tmp_path, "W1207 11:52:15.1 220 ToCudf.cpp:276] Replacement Failed Operator: Exchange[3] 0\n")
+
+    summary, _ = _run(tmp_path, capsys)
+
+    assert summary["suites"][SUITE]["fallback_operators"] == {"Exchange": 1}
+    assert summary["suites"][SUITE]["fallback_reasons"] == {}
 
 
 def test_unreadable_report_is_incomplete_coverage(tmp_path, capsys):

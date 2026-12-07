@@ -9,12 +9,16 @@
 # properties that PrestoNativeQueryRunnerUtils now honours:
 #
 #   control     -DenableCudf=false                       Prestissimo baseline
-#   gpu         cuDF on, CPU fallback on                  what a user gets
-#   gpu-strict  cuDF on, CPU fallback OFF (+ allowlist)   what actually runs on GPU
+#   gpu         cuDF on, CPU fallback on  (+ plugin)      what a user gets
+#   gpu-strict  cuDF on, CPU fallback OFF (+ plugin)      what actually runs on GPU
 #
-# Exchange/MergeExchange are allowlisted in both GPU arms: this deployment runs
-# them on the CPU on purpose (cudf.exchange=false), so strict mode must not
-# count them and the worker reports them as cudfCpuAllowlisted, not fallback.
+# This deployment runs remote Exchange/MergeExchange on the CPU on purpose
+# (cudf.exchange=false). Both GPU arms load the test-only cuDF CPU exchange
+# plugin, which the image ships at $PLUGIN_IN_IMAGE, through -DpluginDirectory:
+# it keeps those two operators on the CPU and strict mode accepts them. A worker
+# refuses to start with the plugin and cuDF off, so control never loads it. An
+# image without the plugin skips gpu-strict (it would fail every multi-stage
+# query on the exchange) and the script exits 3 after the other arms.
 #
 # Results: $OUT_DIR/<arm>/<Suite>.log, <Suite>.surefire.xml (what
 # presto/testing/native_e2e/viewer.html reads) and <Suite>.worker/ (worker
@@ -25,7 +29,6 @@
 #   PRESTO_DIR       presto checkout (default: sibling ../presto, as elsewhere in this repo)
 #   WORKER_IMAGE     GPU worker image (default: presto-native-worker-gpu:${PRESTO_IMAGE_TAG:-$USER})
 #   OUT_DIR          where results go (default: presto/scripts/native_e2e_results/<UTC timestamp>)
-#   ALLOWED_CPU_OPS  operators allowed on CPU in the GPU arms (default: Exchange,MergeExchange)
 #   JAVA_HOME        a JDK 17 (used as-is when set)
 #   SUITES_OVERRIDE / ARMS / SKIP_SMOKE   targeted re-runs, see below
 set -uo pipefail
@@ -36,12 +39,16 @@ PRESTO_DIR="${PRESTO_DIR:-${REPO_ROOT}/../presto}"
 MODULE=presto-native-execution
 if [ -n "${JAVA_HOME:-}" ]; then export PATH="${JAVA_HOME}/bin:${PATH}"; fi
 IMG="${WORKER_IMAGE:-presto-native-worker-gpu:${PRESTO_IMAGE_TAG:-${USER:-latest}}}"
-ALLOWED_CPU_OPS="${ALLOWED_CPU_OPS:-Exchange,MergeExchange}"
 OUT="${OUT_DIR:-${SCRIPT_DIR}/native_e2e_results/$(date -u +%Y%m%dT%H%M%SZ)}"
 # One data directory per run. The file-backed metastore lives inside it, so
 # sharing it across runs lets a suite that aborted mid-CTAS leave "table
 # already exists" residue for the next run.
 DATA_DIR="${PRESTO_DIR}/${MODULE}/target/velox_data.$(basename "$OUT")"
+# Installed by presto/docker/native_build.dockerfile when the presto checkout has it.
+PLUGIN_IN_IMAGE=/opt/presto-test-plugins/cudf-cpu-exchange/libpresto_cudf_cpu_exchange_adapter_plugin.so
+PLUGIN_LOG_LINE="cuDF CPU exchange adapter plugin registered"
+# The worker loads every library in plugin.dir, so this holds the plugin only.
+PLUGIN_DIR="${PRESTO_DIR}/${MODULE}/target/cudf_cpu_exchange_plugin.$(basename "$OUT")"
 WORKER_TMP=/tmp/PrestoNativeQueryRunnerUtils   # where the Java launcher puts worker dirs
 mkdir -p "$OUT"
 S="$OUT/STATUS.txt"; : > "$S"
@@ -77,8 +84,31 @@ provenance(){
     if [ -d "${REPO_ROOT}/../velox/.git" ]; then
       echo "velox:  $(git -C "${REPO_ROOT}/../velox" rev-parse HEAD) (+ uncommitted: $(git -C "${REPO_ROOT}/../velox" diff --stat HEAD | tail -1))"
     fi
-    echo "allowed_cpu_ops: $ALLOWED_CPU_OPS"
+    echo "cpu_exchange_plugin: $([ -n "$PLUGIN_ARG" ] && echo "$PLUGIN_IN_IMAGE" || echo absent)"
+    [ -z "$SKIPPED_ARMS" ] || echo "skipped_arms: $SKIPPED_ARMS"
   } > "$f"
+}
+
+# extract_plugin <image> <dir>: replaces <dir> with a directory holding only the
+# image's cuDF CPU exchange plugin. Fails when the image has none.
+extract_plugin(){
+  local image=$1 dir=$2 cid rc
+  rm -rf "$dir" && mkdir -p "$dir" || return 1
+  cid=$(docker create "$image" true) || return 1
+  docker cp "$cid:$PLUGIN_IN_IMAGE" "$dir/" >/dev/null 2>&1
+  rc=$?
+  docker rm "$cid" >/dev/null
+  [ "$rc" -eq 0 ] || rm -rf "$dir"
+  return "$rc"
+}
+
+# worker_logged <suite-dir> <text>: whether any saved worker log of the suite has <text>.
+worker_logged(){
+  local f
+  for f in "$1".worker/*.gz; do
+    [ -f "$f" ] && gzip -dc "$f" | grep -qF "$2" && return 0
+  done
+  return 1
 }
 
 # surefire_reports <suite>: existing Surefire reports for the suite, one per line.
@@ -143,16 +173,34 @@ run_arm(){ # arm name, then -D args
   for s in "${SUITES[@]}"; do run_suite "$OUT/$arm" "$s" "$@"; done
 }
 
+PLUGIN_ARG=""     # -DpluginDirectory=... for the GPU arms; empty when the image has no plugin
+SKIPPED_ARMS=""
+if extract_plugin "$IMG" "$PLUGIN_DIR"; then
+  PLUGIN_ARG="-DpluginDirectory=$PLUGIN_DIR"
+elif [[ " $ARMS " == *" gpu-strict "* ]]; then
+  SKIPPED_ARMS="gpu-strict (image has no $PLUGIN_IN_IMAGE)"
+fi
+
 provenance
 say "START 3-arm native e2e — ${#SUITES[@]} upstream suites, image $IMG, results $OUT"
+if [ -n "$PLUGIN_ARG" ]; then
+  say "cuDF CPU exchange plugin: $PLUGIN_IN_IMAGE -> $PLUGIN_DIR"
+else
+  say "cuDF CPU exchange plugin: NOT IN IMAGE ($PLUGIN_IN_IMAGE); GPU arms run without it${SKIPPED_ARMS:+, gpu-strict is skipped}"
+fi
 
 # Smoke gate: if the freshly built image cannot run TPC-H on GPU there is no
 # point burning an hour on the other arms.
 if [ "${SKIP_SMOKE:-0}" != "1" ]; then
-  run_suite "$OUT/smoke" TestPrestoNativeTpchQueriesParquetUsingJSON \
-    -DenableCudf=true -DcudfAllowedCpuOperators="$ALLOWED_CPU_OPS"
-  if ! grep -qE 'Tests run: [1-9][0-9]*, Failures: 0, Errors: 0' "$OUT/smoke/TestPrestoNativeTpchQueriesParquetUsingJSON.log"; then
+  smoke="$OUT/smoke/TestPrestoNativeTpchQueriesParquetUsingJSON"
+  run_suite "$OUT/smoke" TestPrestoNativeTpchQueriesParquetUsingJSON -DenableCudf=true ${PLUGIN_ARG:+"$PLUGIN_ARG"}
+  if ! grep -qE 'Tests run: [1-9][0-9]*, Failures: 0, Errors: 0' "$smoke.log"; then
     say "SMOKE FAILED — TPC-H on GPU did not pass cleanly; aborting before the arms. See $OUT/smoke/"
+    say "DONE (aborted)"
+    exit 1
+  fi
+  if [ -n "$PLUGIN_ARG" ] && ! worker_logged "$smoke" "$PLUGIN_LOG_LINE"; then
+    say "SMOKE FAILED — the worker did not log \"$PLUGIN_LOG_LINE\"; aborting before the arms. See $OUT/smoke/"
     say "DONE (aborted)"
     exit 1
   fi
@@ -162,9 +210,18 @@ fi
 for arm in $ARMS; do
   case "$arm" in
     control)    run_arm control    -DenableCudf=false ;;
-    gpu)        run_arm gpu        -DenableCudf=true -DcudfAllowedCpuOperators="$ALLOWED_CPU_OPS" ;;
-    gpu-strict) run_arm gpu-strict -DenableCudf=true -DcudfAllowedCpuOperators="$ALLOWED_CPU_OPS" -DcudfAllowCpuFallback=false ;;
+    gpu)        run_arm gpu        -DenableCudf=true ${PLUGIN_ARG:+"$PLUGIN_ARG"} ;;
+    gpu-strict)
+      if [ -n "$SKIPPED_ARMS" ]; then
+        say "--- arm: gpu-strict SKIPPED: image has no $PLUGIN_IN_IMAGE, so remote exchanges would fail every multi-stage query ---"
+      else
+        run_arm gpu-strict -DenableCudf=true "$PLUGIN_ARG" -DcudfAllowCpuFallback=false
+      fi ;;
     *) say "unknown arm: $arm"; exit 2 ;;
   esac
 done
+if [ -n "$SKIPPED_ARMS" ]; then
+  say "DONE (incomplete: skipped $SKIPPED_ARMS)"
+  exit 3
+fi
 say "DONE"
