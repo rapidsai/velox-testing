@@ -286,7 +286,9 @@ def benchmark_query(request, presto_cursor, benchmark_queries, benchmark_result_
                             table,
                         )
                     else:
-                        query = "--" + str(benchmark_type) + "_" + str(query_id) + "--" + "\n" + benchmark_queries[query_id]
+                        query = (
+                            "--" + str(benchmark_type) + "_" + str(query_id) + "--" + "\n" + benchmark_queries[query_id]
+                        )
 
                     cursor = presto_cursor.execute(query)
 
