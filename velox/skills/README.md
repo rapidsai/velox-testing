@@ -48,18 +48,11 @@ HashBuild.cpp"*.
 
 It compares your branch against upstream `main` — the remote whose URL is
 `facebookincubator/velox`, whatever you named it — and reviews committed,
-uncommitted, and new untracked files together. It reads whole files, base
-classes, and sibling components rather than only the diff, and reports
-findings by severity:
-
-- 🔴 **Critical** — fix before you push: correctness, memory safety, lifetimes,
-  concurrency, and violations of Velox's written rules
-- 🟡 **Suggestion** — likely to come up in review: readability, tests,
-  organization, performance
-- 🟢 **Nitpick** — minor
-
-Each finding cites a `file:line` and a concrete fix. At the end it offers to
-apply the ones you pick.
+uncommitted, and new untracked files together. It first explores freely,
+reading whole files, base classes, and sibling components rather than only the
+diff. It then finishes with a fixed checklist of findings that recur in Velox
+reviews. Findings come in one fixed format, numbered and graded 🔴/🟡/🟢, and
+at the end it offers to apply the ones you pick.
 
 **It is read-only until you ask for fixes.** It does not run `git fetch` or any
 other git write, and it never commits or pushes. If your upstream ref is stale
@@ -67,6 +60,10 @@ enough that someone else's commits would be reviewed as yours, it tells you to
 fetch rather than doing it.
 
 The rules come from Velox's own `CODING_STYLE.md`, `CONTRIBUTING.md`, and
-`.claude/CLAUDE.md`. The skill bundles a reference copy, but reads those files
-from your checkout and follows them where they differ — so it tracks the
-repository as the rules change.
+`.claude/CLAUDE.md`, which the skill reads from your checkout and follows over
+its bundled references. [`SKILL.md`](velox-self-review/SKILL.md) holds the
+workflow,
+[`velox-review-checklist.md`](velox-self-review/references/velox-review-checklist.md)
+is the final-pass checklist, and
+[`velox-review-kb.md`](velox-self-review/references/velox-review-kb.md) holds
+sources, severity grading, and the reasons behind rules, consulted as needed.

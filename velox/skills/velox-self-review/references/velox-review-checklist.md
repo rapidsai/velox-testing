@@ -1,131 +1,89 @@
-# Velox Code Review Checklist
+# Velox Review Checklist
 
-> The short form of `velox-review-kb.md`, for reviewing your own changes before
-> you push. Sources are the Velox repository's own docs (`CODING_STYLE.md`,
-> `CONTRIBUTING.md`, `.claude/CLAUDE.md`) and the feedback Velox reviewers most
-> commonly give. Where a doc in the checkout disagrees with this file, the
-> checkout wins.
+The final pass of `velox-self-review`, built from recurring Velox review
+comments. Check the changed lines against every general section, then the row
+for the change type. 🔴 marks blocking items; the rest default to 🟡. For a
+rule's source or rationale, see `velox-review-kb.md`.
 
----
+## Correctness and safety
 
-## Two-Pass Review Approach
+- 🔴 A bug fix has a test that fails without the fix.
+- 🔴 Test expectations are not updated to match buggy output.
+- 🔴 Ownership and lifetimes are clear: nothing can dangle or race. Temporaries
+  outlive the async or stream work that uses them.
+- 🔴 GPU and cuDF calls pass the intended `stream` and `mr`, checked against
+  the declaration.
+- 🔴 No new member shadows a base-class member.
+- 🔴 An operator's `getOutput()` returns a member with `std::move()`.
+- 🔴 No silent workaround of an infrastructure or CI bug.
+- Overrides match the base class's virtuals; patterns match sibling operators.
+- Null, empty, max, overflow, NaN and Inf, and first and last iterations are
+  handled.
 
-**Pass 1 — Severity (catch the dangerous):**
+## Errors and checks
 
-1. **Correctness** — logic errors, off-by-one, null/empty/boundary, overflow, NaN/Inf
-2. **Memory safety** — use-after-free, dangling refs, leaks, ownership, exception safety
-3. **Concurrency** — races, deadlocks, lock ordering, shared state under concurrent access
-4. **Error handling** — correct CHECK/USER_CHECK, comparison macros, runtime data at end
-5. **Performance** — unnecessary copies, hot-path allocations, missing benchmarks
+- 🔴 `VELOX_CHECK_*` for internal errors, `VELOX_USER_CHECK_*` for user errors.
+- 🔴 Comparison forms (`VELOX_CHECK_LT(a, b)`, not `VELOX_CHECK(a < b)`), one
+  condition per check.
+- `VELOX_FAIL()` or `VELOX_USER_FAIL()` to throw unconditionally,
+  `VELOX_UNREACHABLE()` for impossible branches, `VELOX_NYI()` for unimplemented
+  paths.
+- Runtime data at the end of the message: `"Column is ambiguous: {}"`.
 
-**Pass 2 — Common feedback (what reviewers raise most, in order):**
+## Structure and API
 
-6. **Readability** — simplify logic, suggest clearer alternatives
-7. **Testing quality** — missing tests, edge cases, test readability
-8. **Code organization** — separate PRs, move logic to `.cpp`, extract shared code
-9. **Naming & style** — descriptive names, remove unused code/headers
-10. **Documentation** — missing docs on public API, wrong `///` vs `//`
+- 🔴 No `goto`, `friend`, or `FRIEND_TEST`.
+- 🔴 Method bodies in headers are one statement at most; the rest are in `.cpp`.
+- 🔴 No `using namespace` or `using X::Y` in headers.
+- 🔴 No files or classes named `*Utils`, `*Helpers`, or `*Common`.
+- 🔴 No `#define` where an inline function, template, or constant works.
+- Minimal public API; no default arguments that every caller could pass.
+- Free functions in an anonymous namespace over private or static methods,
+  defined near their use.
+- No duplicated code that could be shared, dead code, or unused includes.
+- `std::string_view` for parameters and constant literals; not `std::string`
+  constants or `folly::StringPiece`. `std::optional`, not folly or boost.
+- Value types over `std::optional` over `std::unique_ptr`.
 
----
+## Names, variables, comments
 
-## Blocking Red Flags — 🔴 Fix Before You Push
+- Full names (`value`, `index`, not `val`, `idx`); `numRows`, not `rowCount`;
+  casing per the KB naming table.
+- `size_t size{0}`, `10'000`, trailing commas in multi-line lists, smallest
+  scope.
+- `///` only for public API in headers; `//` everywhere else.
+- Every class, non-trivial method, and member is documented, once, in the
+  header. Comments start with an active verb, are full sentences, explain why,
+  and do not restate the name.
+- `// TODO: Description.`, with no username.
 
-| Flag                                                                 | Source                                       |
-| -------------------------------------------------------------------- | -------------------------------------------- |
-| Bug fix without a test that fails before the fix                     | `CLAUDE.md`, `CODING_STYLE.md`               |
-| Logic change without tests or verification story                     | `CONTRIBUTING.md`                            |
-| `VELOX_CHECK_*` for user errors or `VELOX_USER_CHECK_*` for internal | `CLAUDE.md`, `CODING_STYLE.md`               |
-| Generic `VELOX_CHECK(expr)` where comparison macro should be used    | `CODING_STYLE.md`                            |
-| `goto` anywhere                                                      | `CLAUDE.md`, `CODING_STYLE.md`               |
-| `friend` / `FRIEND_TEST`                                             | `CLAUDE.md`, `CODING_STYLE.md`               |
-| Non-trivial logic in `.h` (> 1 statement in method body)             | `CLAUDE.md`, `CODING_STYLE.md`               |
-| Test expectations updated to match buggy output                      | `CLAUDE.md`, `CODING_STYLE.md`               |
-| `using namespace` in a header file                                   | `CODING_STYLE.md`                            |
-| File/class named `*Utils` / `*Helpers` / `*Common`                   | `CLAUDE.md`, `CODING_STYLE.md`               |
-| Unrelated changes mixed into one PR                                  | `CODING_STYLE.md`                            |
-| `#define` macro where inline function or template works              | `CODING_STYLE.md`                            |
-| Performance claim without benchmark data                             | `CONTRIBUTING.md`, `01-design-philosophy.md` |
-| Lifetime/ownership unclear, may dangle or race                       | `.claude/skills/pr-review/SKILL.md`          |
-| Workaround that silently hides an infrastructure or CI bug           | `CONTRIBUTING.md`, `CLAUDE.md`               |
+## Tests
 
----
+- 🔴 Logic changes have unit tests: happy path, edge cases, error paths.
+- New tests sit next to related tests, not at the end of the file.
+- gtest matchers for collections (`ElementsAre`, `UnorderedElementsAre`,
+  `IsEmpty`, `SizeIs`).
+- `VELOX_ASSERT_THROW(expr, "message")`, not `EXPECT_THROW`.
+- No `TestValue` where the public API can test the behavior.
+- `/*argName=*/value` for constant arguments; hard-coded values explained.
+- New sources are listed in `CMakeLists.txt`, in alphabetical order.
 
-## Must-Check Test Expectations
+## Scope
 
-- [ ] Bug fix? → Test MUST fail without the fix, pass with it
-- [ ] New feature? → Happy path + edge cases (null, empty, max, overflow) + error paths
-- [ ] New function? → All signatures + corner cases + fuzzer run + `.rst` docs + upstream validation
-- [ ] Refactor? → Existing tests pass unchanged (or changes justified)
-- [ ] Performance? → Before/after benchmarks ready for the PR description + existing tests unchanged
+- 🔴 No unrelated changes or format churn mixed with logic.
+- 🔴 Performance claims come with before-and-after benchmarks.
+- Over ~400 changed lines, expect a request to split.
+- Specialized components: name the maintainers to ask for review.
+- PR title follows the KB's PR conventions.
 
----
+## By change type
 
-## Common Velox-Specific Traps
-
-| Trap (wrong way)                       | Correct Pattern                                  | Type      |
-| -------------------------------------- | ------------------------------------------------ | --------- |
-| `VELOX_CHECK(a < b)`                   | `VELOX_CHECK_LT(a, b)` — prints both values      | Rule      |
-| `"Column '{}' is ambiguous"`           | `"Column is ambiguous: {}"` — runtime data last  | Rule      |
-| `///` on anonymous-namespace or private items | `//` — triple-slash is public API only    | Rule      |
-| `const std::string&` parameter         | `std::string_view` preferred                     | Rule      |
-| `size_t size = 0`                      | `size_t size{0}` — uniform initialization        | Rule      |
-| `10000` (large literal)                | `10'000` — digit separators for 4+ digits        | Rule      |
-| Abbreviated names: `val`, `idx`, `agg` | Full: `value`, `index`, `aggregation`            | Rule      |
-| `class FooUtils`                       | Name after the concept: `class FooProjection`    | Rule      |
-| Comment: "This class manages..."       | "Manages..." — start with an active verb         | Rule      |
-| Tests appended at end of file          | Place next to related existing tests             | Rule      |
-| Multiple `EXPECT_EQ` on a collection   | `EXPECT_THAT(result, ElementsAre(...))`          | Rule      |
-| `#define MACRO(x)` for simple logic    | `inline` function or template                    | Rule      |
-| `folly::StringPiece` in new code       | `std::string_view` instead                       | Rule      |
-| `std::string` for constant literals    | `std::string_view` (SIOF risk)                   | Rule      |
-| Duplicated code across components      | Extract a common function                        | Heuristic |
-| Unrelated fix mixed into a feature     | Separate PR for each concern                     | Heuristic |
-| Unused headers left in file            | Remove unused `#include` directives              | Heuristic |
-| `TestValue` for behavior testing       | Test through the public API instead              | Heuristic |
-| Constant param: `func(0, 2)`           | `func(/*offset=*/0, /*length=*/2)`               | Heuristic |
-| `CMakeLists.txt` in random order       | Alphabetical order                               | Heuristic |
-| Hard-coded test values unexplained     | Named constants or inline comments               | Heuristic |
-
----
-
-## Evidence to Have Ready
-
-| Change Type        | Have Ready                                                   |
-| ------------------ | ------------------------------------------------------------ |
-| Bug fix            | Failing test before fix, passing after                       |
-| Logic change       | Unit tests: happy path + edge cases + error paths            |
-| Performance        | Before/after benchmark with a representative workload        |
-| New function       | Upstream semantics check + corner-case tests + docs + fuzzer |
-| New API            | Justification for the public surface + header docs           |
-| Component-specific | Who the component's maintainers are, to request their review |
-
----
-
-## Output Format
-
-```text
-### Summary
-<1-2 sentences: what the change does, and whether it is ready to push.>
-
-### Critical Issues (🔴)
-- **F1** [file:line] Issue. Risk: why. Fix: concrete change.
-
-### Suggestions (🟡)
-- **F2** [file:line] Issue. Why it matters. Concrete alternative.
-
-### Nitpicks (🟢)
-- **F3** [file:line] Issue.
-
-### Positive Observations
-<1-2 sentences on a specific pattern worth keeping. Skip if nothing stands out.>
-```
-
-### Finding Rules
-
-- **Cite exact file:line** — never "somewhere in the code"
-- **Be actionable** — a specific fix, not a vague concern
-- **Skip what CI catches** — formatting, include order, type errors
-- **No redundancy** — each issue once
-- **Assume competence** — explain Velox-specific context only
-- **Don't invent rules** — if the docs are silent, frame it as a question
-- **Proportionate** — 3 critical issues > 20 nitpicks
+| Change         | Also check                                                                                                                                                      |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bug fix        | Root cause fixed, not the symptom; causation verified, not inferred from commit messages; related edge cases tested.                                           |
+| Performance    | Representative workload; gain justifies the complexity; no new hot-path copies or allocations; adaptive behavior over a new config knob; no regressions elsewhere. |
+| New public API | `///` docs on every public item; no leaked internals or testing-only seams.                                                                                     |
+| Refactor       | Existing tests unchanged, or changes justified; no behavior change.                                                                                             |
+| New function   | 🔴 Semantics checked against the reference engine's linked docs (Spark: 3.5, ANSI off); corner-case tests; expression fuzzer run; `.rst` entry under `velox/docs/functions/`, in alphabetical order. |
+| Tests only     | Tests verify semantics, not the current implementation; fast, isolated, repeatable.                                                                             |
+| Docs only      | Matches current code; examples correct; claims backed by evidence.                                                                                              |
