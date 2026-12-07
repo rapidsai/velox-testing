@@ -7,7 +7,7 @@ on:
         description: Base Velox repository
         type: string
         required: false
-        default: 'facebookincubator/velox'
+        default: 'velox-foundation/velox'
       base_branch: &base_branch
         description: Base Velox branch
         type: string
@@ -25,7 +25,7 @@ on:
         default: 'staging'
       auto_fetch_prs: &auto_fetch_prs
         description: >-
-          Auto-fetch open non-draft staging facebookincubator/velox PRs from the project board.
+          Auto-fetch open non-draft staging velox-foundation/velox PRs from the project board.
         type: boolean
         required: false
         default: true

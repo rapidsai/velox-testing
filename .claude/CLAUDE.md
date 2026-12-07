@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-`velox-testing` is an infrastructure repository for building, testing, and benchmarking [Velox](https://github.com/facebookincubator/velox), [Presto](https://github.com/prestodb/presto), and [Spark Gluten](https://github.com/apache/incubator-gluten) — with GPU acceleration via NVIDIA cuDF. It is **not** a library; it is a collection of shell scripts, Python test frameworks, Docker Compose files, and GitHub Actions workflows.
+`velox-testing` is an infrastructure repository for building, testing, and benchmarking [Velox](https://github.com/velox-foundation/velox), [Presto](https://github.com/prestodb/presto), and [Spark Gluten](https://github.com/apache/incubator-gluten) — with GPU acceleration via NVIDIA cuDF. It is **not** a library; it is a collection of shell scripts, Python test frameworks, Docker Compose files, and GitHub Actions workflows.
 
 The repo expects sibling directories to exist at the same level (e.g., `../velox`, `../presto`, `../incubator-gluten`).
 

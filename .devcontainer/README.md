@@ -1,6 +1,6 @@
 # Velox + Presto Devcontainer
 
-A GPU-ready development environment for building [Velox](https://github.com/facebookincubator/velox) with cuDF acceleration and [Presto Native Execution](https://github.com/prestodb/presto/tree/master/presto-native-execution). Based on the RAPIDS devcontainer image with scripts for building cuDF, RMM, UCXX, and KvikIO from source.
+A GPU-ready development environment for building [Velox](https://github.com/velox-foundation/velox) with cuDF acceleration and [Presto Native Execution](https://github.com/prestodb/presto/tree/master/presto-native-execution). Based on the RAPIDS devcontainer image with scripts for building cuDF, RMM, UCXX, and KvikIO from source.
 
 ## Quick Start
 
@@ -16,7 +16,7 @@ git clone https://github.com/prestodb/presto.git
 git clone https://github.com/rapidsai/rapidsmpf.git
 git clone https://github.com/rapidsai/rmm.git
 git clone https://github.com/rapidsai/ucxx.git
-git clone https://github.com/facebookincubator/velox.git
+git clone https://github.com/velox-foundation/velox.git
 
 # 2. Open in VS Code (or any devcontainer-compatible editor)
 code velox-testing
@@ -45,7 +45,7 @@ The devcontainer expects this layout on the host:
 ├── rapidsmpf/         # rapidsai/rapidsmpf
 ├── rmm/               # rapidsai/rmm
 ├── ucxx/              # rapidsai/ucxx
-├── velox/             # facebookincubator/velox
+├── velox/             # velox-foundation/velox
 └── velox-testing/     # this repo (devcontainer workspace root)
 ```
 

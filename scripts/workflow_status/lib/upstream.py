@@ -141,10 +141,10 @@ def classify_repos(label: str) -> list[str]:
     """Determine upstream repos to search based on a job/failure label."""
     ll = label.lower()
     if "presto" in ll:
-        return ["prestodb/presto", "facebookincubator/velox"]
+        return ["prestodb/presto", "velox-foundation/velox"]
     if "velox" in ll:
-        return ["facebookincubator/velox"]
-    return ["facebookincubator/velox", "prestodb/presto"]
+        return ["velox-foundation/velox"]
+    return ["velox-foundation/velox", "prestodb/presto"]
 
 
 # ---- GitHub search ---------------------------------------------------------
@@ -277,7 +277,7 @@ def search_related_github_prs(identifiers: list[str], config: Config) -> str:
             if method:
                 search_terms.append(method)
 
-    repos = ["facebookincubator/velox", "prestodb/presto"]
+    repos = ["velox-foundation/velox", "prestodb/presto"]
     seen_urls: set[str] = set()
     all_items: list[str] = []
 

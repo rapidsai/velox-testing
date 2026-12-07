@@ -161,19 +161,19 @@ Examples:
   # Direct usage with Velox:
   ./scripts/create_staging_branch.sh \\
     --target-path ../velox \\
-    --base-repository facebookincubator/velox \\
+    --base-repository velox-foundation/velox \\
     --base-branch main
 
   # Manual PR list (auto-fetch disabled automatically):
   ./scripts/create_staging_branch.sh \\
     --target-path ../velox \\
-    --base-repository facebookincubator/velox \\
+    --base-repository velox-foundation/velox \\
     --manual-pr-numbers "12345,12346,12347"
 
   # Merge with additional repository (e.g., cuDF exchange):
   ./scripts/create_staging_branch.sh \\
     --target-path ../velox \\
-    --base-repository facebookincubator/velox \\
+    --base-repository velox-foundation/velox \\
     --additional-repository rapidsai/cudf \\
     --additional-branch velox-exchange
 
@@ -181,7 +181,7 @@ Examples:
   GH_TOKEN=... ./scripts/create_staging_branch.sh \\
     --mode ci \\
     --target-path ./velox \\
-    --base-repository facebookincubator/velox \\
+    --base-repository velox-foundation/velox \\
     --force-push true
 
 Notes:
