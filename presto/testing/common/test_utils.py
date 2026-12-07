@@ -5,6 +5,7 @@ import json
 import os
 import re
 import sys
+from decimal import Decimal
 
 import pytest
 
@@ -16,6 +17,18 @@ from common.testing.test_utils import (
 )
 
 sys.path.append(get_abs_file_path(__file__, "../../../benchmark_data_tools"))
+
+
+def convert_decimal_values(rows, column_types):
+    """Convert DECIMAL values, which the Presto client returns as strings, to Decimal.
+
+    This keeps stored results numeric, so ORDER BY validation compares numbers rather than strings.
+    """
+    decimal_columns = {i for i, column_type in enumerate(column_types) if column_type.startswith("decimal")}
+    return [
+        [Decimal(value) if i in decimal_columns and value is not None else value for i, value in enumerate(row)]
+        for row in rows
+    ]
 
 
 def get_table_external_location(schema_name, table, presto_cursor):
