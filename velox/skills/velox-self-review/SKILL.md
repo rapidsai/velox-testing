@@ -52,14 +52,16 @@ ROOT=$(git rev-parse --show-toplevel) || { echo "not a git repository"; exit 1; 
 [ -d "$ROOT/velox" ] && [ -f "$ROOT/CODING_STYLE.md" ] || echo "not a Velox checkout"
 ```
 
-Find upstream `main` by the `facebookincubator/velox` URL, since remotes may be
-named anything. Honour `--base <ref>`.
+Find upstream `main` by its URL, `velox-foundation/velox` or the older
+`facebookincubator/velox` (SSH or HTTPS), since remotes may be named anything.
+Honour `--base <ref>`.
 
 ```bash
 BASE_REF=""
 for remote in $(git remote); do
-  case "$(git remote get-url "$remote")" in
-    *facebookincubator/velox*)
+  url=$(git remote get-url "$remote"); url=${url%/}; url=${url%.git}
+  case "$url" in
+    *[:/]velox-foundation/velox | *[:/]facebookincubator/velox)
       git rev-parse --verify -q "$remote/main" >/dev/null && { BASE_REF="$remote/main"; break; } ;;
   esac
 done
@@ -116,6 +118,19 @@ organization.
 - Classify the change type: bug fix, performance, new API, refactor, new
   function, tests only, or docs only. Mixed types are a finding in themselves.
 
+Then ask of the change:
+
+- What happens to each new message, state, or resource across its whole
+  lifecycle, including while in flight during close, cancel, or teardown?
+- Which paths across components and connectors skip the new logic, such as
+  filter-only columns, or Iceberg where Hive is handled?
+- Is each guard or fallback the narrowest correct one, not over-conservative?
+- Do arguments with side effects depend on evaluation order?
+- Does type dispatch cover exactly what the docs and declared signatures allow?
+- Can older builds still read what this writes, on the wire or on disk?
+- Do the new tests run in CI, given `DEBUG_ONLY_TEST_F`, labels, build flags,
+  and the CI configs?
+
 ## Step 4: Finish with the checklist
 
 Work through `references/velox-review-checklist.md` against the changed lines:
@@ -131,7 +146,7 @@ Use this format so reviews read the same across authors:
 <1-2 sentences: what the change does; ready to push, or fix first.>
 
 ### Critical Issues (🔴)
-- **F1** [file:line] Issue. Why it matters. Fix.
+- **F1** [file:line] Issue. Why it matters. Checked: <what you read>. Fix.
 
 ### Suggestions (🟡)
 - **F2** [file:line] Issue. Why it matters. Fix.
@@ -143,8 +158,14 @@ Use this format so reviews read the same across authors:
 <Optional, 1-2 sentences.>
 ```
 
+Grade by impact, per the KB's severity table: 🔴 is for correctness, safety,
+data loss, or crashes only, never for style. Before rating anything 🔴, confirm
+it against the full declaration or definition, such as the whole CMake helper
+including its aliases, and say what you checked.
+
 Number findings F1 to Fn across sections. Cite exact lines, report each issue
-once, and skip what CI catches. Where the docs are silent, ask rather than
+once, and skip what CI catches. Report a small issue as 🟢 rather than dropping
+it on an unverified assumption. Where the docs are silent, ask rather than
 assert. With no findings, say so; do not pad.
 
 ## After the review

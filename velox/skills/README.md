@@ -47,11 +47,11 @@ Or ask in plain words: *"review my changes before I push"*, *"deep review
 HashBuild.cpp"*.
 
 It compares your branch against upstream `main` — the remote whose URL is
-`facebookincubator/velox`, whatever you named it — and reviews committed,
-uncommitted, and new untracked files together. It first explores freely,
-reading whole files, base classes, and sibling components rather than only the
-diff. It then finishes with a fixed checklist of findings that recur in Velox
-reviews. Findings come in one fixed format, numbered and graded 🔴/🟡/🟢, and
+`velox-foundation/velox` or the older `facebookincubator/velox`, whatever you
+named it — and reviews committed, uncommitted, and new untracked files
+together. It first explores freely, reading whole files, base classes, and
+sibling components rather than only the diff. It then finishes with a fixed
+checklist of findings that recur in Velox reviews. Findings come in one fixed format, numbered and graded 🔴/🟡/🟢, and
 at the end it offers to apply the ones you pick.
 
 **It is read-only until you ask for fixes.** It does not run `git fetch` or any

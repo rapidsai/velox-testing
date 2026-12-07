@@ -2,28 +2,30 @@
 
 The final pass of `velox-self-review`, built from recurring Velox review
 comments. Check the changed lines against every general section, then the row
-for the change type. 🔴 marks blocking items; the rest default to 🟡. For a
-rule's source or rationale, see `velox-review-kb.md`.
+for the change type. 🔴 marks items that usually break correctness or safety;
+the rest are 🟡 or 🟢 and never block. Grade each finding by its actual impact;
+for severity, a rule's source, or its rationale, see `velox-review-kb.md`.
 
 ## Correctness and safety
 
-- 🔴 A bug fix has a test that fails without the fix.
 - 🔴 Test expectations are not updated to match buggy output.
 - 🔴 Ownership and lifetimes are clear: nothing can dangle or race. Temporaries
-  outlive the async or stream work that uses them.
-- 🔴 GPU and cuDF calls pass the intended `stream` and `mr`, checked against
-  the declaration.
+  outlive the async or stream work that uses them. New state and resources are
+  released on every path, including close, cancel, and in-flight teardown.
 - 🔴 No new member shadows a base-class member.
 - 🔴 An operator's `getOutput()` returns a member with `std::move()`.
-- 🔴 No silent workaround of an infrastructure or CI bug.
+- GPU and cuDF calls pass the intended `stream` and `mr`, checked against the
+  declaration; 🔴 only when the slip races or frees memory still in use.
+- Wire and file formats stay readable by older builds, or the break is stated.
+- No silent workaround of an infrastructure, CI, or upstream bug.
 - Overrides match the base class's virtuals; patterns match sibling operators.
 - Null, empty, max, overflow, NaN and Inf, and first and last iterations are
   handled.
 
 ## Errors and checks
 
-- 🔴 `VELOX_CHECK_*` for internal errors, `VELOX_USER_CHECK_*` for user errors.
-- 🔴 Comparison forms (`VELOX_CHECK_LT(a, b)`, not `VELOX_CHECK(a < b)`), one
+- `VELOX_CHECK_*` for internal errors, `VELOX_USER_CHECK_*` for user errors.
+- Comparison forms (`VELOX_CHECK_LT(a, b)`, not `VELOX_CHECK(a < b)`), one
   condition per check.
 - `VELOX_FAIL()` or `VELOX_USER_FAIL()` to throw unconditionally,
   `VELOX_UNREACHABLE()` for impossible branches, `VELOX_NYI()` for unimplemented
@@ -32,11 +34,11 @@ rule's source or rationale, see `velox-review-kb.md`.
 
 ## Structure and API
 
-- 🔴 No `goto`, `friend`, or `FRIEND_TEST`.
-- 🔴 Method bodies in headers are one statement at most; the rest are in `.cpp`.
-- 🔴 No `using namespace` or `using X::Y` in headers.
-- 🔴 No files or classes named `*Utils`, `*Helpers`, or `*Common`.
-- 🔴 No `#define` where an inline function, template, or constant works.
+- No `goto`, `friend`, or `FRIEND_TEST`.
+- Method bodies in headers are one statement at most; the rest are in `.cpp`.
+- No `using namespace` or `using X::Y` in headers.
+- No files or classes named `*Utils`, `*Helpers`, or `*Common`.
+- No `#define` where an inline function, template, or constant works.
 - Minimal public API; no default arguments that every caller could pass.
 - Free functions in an anonymous namespace over private or static methods,
   defined near their use.
@@ -59,7 +61,10 @@ rule's source or rationale, see `velox-review-kb.md`.
 
 ## Tests
 
-- 🔴 Logic changes have unit tests: happy path, edge cases, error paths.
+- A bug fix has a test that fails without the fix.
+- Logic changes have unit tests: happy path, edge cases, error paths.
+- New tests run in CI, not only as `DEBUG_ONLY_TEST_F` or behind labels or
+  build flags that CI never enables.
 - New tests sit next to related tests, not at the end of the file.
 - gtest matchers for collections (`ElementsAre`, `UnorderedElementsAre`,
   `IsEmpty`, `SizeIs`).
@@ -70,8 +75,8 @@ rule's source or rationale, see `velox-review-kb.md`.
 
 ## Scope
 
-- 🔴 No unrelated changes or format churn mixed with logic.
-- 🔴 Performance claims come with before-and-after benchmarks.
+- No unrelated changes or format churn mixed with logic.
+- Performance claims come with before-and-after benchmarks.
 - Over ~400 changed lines, expect a request to split.
 - Specialized components: name the maintainers to ask for review.
 - PR title follows the KB's PR conventions.
@@ -84,6 +89,6 @@ rule's source or rationale, see `velox-review-kb.md`.
 | Performance    | Representative workload; gain justifies the complexity; no new hot-path copies or allocations; adaptive behavior over a new config knob; no regressions elsewhere. |
 | New public API | `///` docs on every public item; no leaked internals or testing-only seams.                                                                                     |
 | Refactor       | Existing tests unchanged, or changes justified; no behavior change.                                                                                             |
-| New function   | 🔴 Semantics checked against the reference engine's linked docs (Spark: 3.5, ANSI off); corner-case tests; expression fuzzer run; `.rst` entry under `velox/docs/functions/`, in alphabetical order. |
+| New function   | 🔴 Semantics match the reference engine's linked docs (Spark: 3.5, ANSI off); type dispatch covers exactly the registered signatures; corner-case tests; expression fuzzer run; `.rst` entry under `velox/docs/functions/`, in alphabetical order. |
 | Tests only     | Tests verify semantics, not the current implementation; fast, isolated, repeatable.                                                                             |
 | Docs only      | Matches current code; examples correct; claims backed by evidence.                                                                                              |

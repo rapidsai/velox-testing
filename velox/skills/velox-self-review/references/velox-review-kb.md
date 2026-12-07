@@ -22,9 +22,13 @@ specific source. Where the docs are silent, ask rather than invent a rule.
 
 | Label             | Use for                                                                                     |
 | ----------------- | ------------------------------------------------------------------------------------------- |
-| 🔴 **Critical**   | Correctness, memory safety, data integrity, and items the checklist marks 🔴                 |
-| 🟡 **Suggestion** | Other written rules and consistent reviewer feedback: performance, maintainability, clarity |
-| 🟢 **Nitpick**    | Minor style or naming that CI does not catch                                                |
+| 🔴 **Critical**   | Wrong results, memory safety, races, data loss, crashes, or hangs; never style alone        |
+| 🟡 **Suggestion** | Design, tests, performance, and written rules that affect maintainability or clarity        |
+| 🟢 **Nitpick**    | Style, naming, comments, and slips with negligible impact                                   |
+
+Grade the impact, not the rule: a combined `VELOX_CHECK`, a multi-statement
+header body, naming, comments, or a scratch allocation on the wrong memory
+resource is 🟢 or at most 🟡.
 
 Design-philosophy values are trade-offs, not mandates: reliability over
 cleverness, code written for the reader, performance work driven by data. Frame
