@@ -97,6 +97,19 @@ fi
 
 make --directory="/presto_native_staging/presto" cmake-and-build BUILD_TYPE=${BUILD_TYPE} BUILD_DIR="" BUILD_BASE_DIR=${BUILD_BASE_DIR};
 
+# Test-only plugin for the gpu-strict arm of presto/scripts/run_native_e2e_3arm.sh.
+# Built with presto_server because the cuDF adapter ABI follows the Velox build.
+# Installed outside the worker's default plugin dir (<cwd>/plugin), so a worker
+# loads it only when plugin.dir points at it.
+CUDF_CPU_EXCHANGE_PLUGIN_SRC=/presto_native_staging/presto/presto_cpp/main/tests/cudf/CudfCpuExchangeAdapterPlugin.cpp;
+if [ "${GPU}" = "ON" ] && [ -f "${CUDF_CPU_EXCHANGE_PLUGIN_SRC}" ]; then
+  cmake --build ${BUILD_BASE_DIR} --target presto_cudf_cpu_exchange_adapter_plugin -j ${NUM_THREADS};
+  mkdir -p /opt/presto-test-plugins/cudf-cpu-exchange;
+  cp ${BUILD_BASE_DIR}/presto_cpp/main/tests/cudf/libpresto_cudf_cpu_exchange_adapter_plugin.so /opt/presto-test-plugins/cudf-cpu-exchange/;
+else
+  echo "Skipping presto_cudf_cpu_exchange_adapter_plugin: needs GPU=ON and ${CUDF_CPU_EXCHANGE_PLUGIN_SRC}";
+fi
+
 if [ "$ENABLE_SCCACHE" = "ON" ]; then
   echo "Post-build sccache statistics:";
   sccache --show-adv-stats;
