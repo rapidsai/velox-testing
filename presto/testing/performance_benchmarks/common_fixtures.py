@@ -15,6 +15,7 @@ from common.testing.performance_benchmarks.benchmark_keys import BenchmarkKeys
 from common.testing.performance_benchmarks.conftest import get_output_dir
 from common.testing.performance_benchmarks.profiler_utils import start_profiler, stop_profiler
 
+from ..common.test_utils import convert_decimal_values
 from ..integration_tests.analyze_tables import check_tables_analyzed
 from .cache_reset import cold_run_reset
 from .ctas import (
@@ -45,7 +46,8 @@ def _record_reset_layers(request, layers):
 def write_query_result(cursor, output_dir, query_id):
     rows = cursor.fetchall()
     columns = [description[0] for description in cursor.description]
-    frame = pd.DataFrame(rows, columns=columns)
+    column_types = [description[1] for description in cursor.description]
+    frame = pd.DataFrame(convert_decimal_values(rows, column_types), columns=columns)
 
     results_dir = Path(output_dir) / "query_results"
     results_dir.mkdir(parents=True, exist_ok=True)

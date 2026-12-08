@@ -128,7 +128,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pytest requests
+          pip install -r presto/testing/requirements.txt
         shell: bash
 
       - name: Run benchmark harness unit tests
@@ -140,6 +140,7 @@ jobs:
           python -m pytest common/testing/cache_mode_reporting_test.py
           python -m pytest common/testing/custom_queries_test.py
           python -m pytest presto/testing/cache_reset_test.py
+          python -m pytest presto/testing/write_query_result_test.py
         shell: bash
 
   test_sccache_setup:
