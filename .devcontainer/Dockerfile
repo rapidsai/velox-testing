@@ -73,7 +73,8 @@ ENV VELOX_DEPENDENCY_SOURCE=SYSTEM \
     CUDA_VERSION=${CUDA_VERSION} \
     CUDAARCHS="RAPIDS" \
     DEFAULT_VIRTUAL_ENV=rapids \
-    PYTHON_PACKAGE_MANAGER=pip
+    PYTHON_PACKAGE_MANAGER=pip \
+    PIP_EXTRA_INDEX_URL="https://pypi.anaconda.org/rapidsai-wheels-nightly/simple"
 
 # Python environment
 ENV PYTHONSAFEPATH="1" \
