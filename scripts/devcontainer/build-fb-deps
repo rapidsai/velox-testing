@@ -166,7 +166,7 @@ build_pkg "xsimd" \
     "."
 
 build_pkg "folly" \
-    "${GITHUB}/facebook/folly/releases/download/${FB_OS_VERSION}/folly-${FB_OS_VERSION}.tar.gz" \
+    "${GITHUB}/meta/folly/releases/download/${FB_OS_VERSION}/folly-${FB_OS_VERSION}.tar.gz" \
     "." -DBUILD_SHARED_LIBS=ON -DFOLLY_HAVE_INT128_T=ON
 
 build_pkg "fizz" \
@@ -174,20 +174,20 @@ build_pkg "fizz" \
     "fizz" -DBUILD_SHARED_LIBS=ON
 
 build_pkg "wangle" \
-    "${GITHUB}/facebook/wangle/archive/refs/tags/${FB_OS_VERSION}.tar.gz" \
+    "${GITHUB}/meta/wangle/archive/refs/tags/${FB_OS_VERSION}.tar.gz" \
     "wangle" -DBUILD_SHARED_LIBS=ON
 
 build_pkg "mvfst" \
-    "${GITHUB}/facebook/mvfst/archive/refs/tags/${FB_OS_VERSION}.tar.gz" \
+    "${GITHUB}/meta/mvfst/archive/refs/tags/${FB_OS_VERSION}.tar.gz" \
     "." -DBUILD_SHARED_LIBS=ON
 
 build_pkg "fbthrift" \
-    "${GITHUB}/facebook/fbthrift/archive/refs/tags/${FB_OS_VERSION}.tar.gz" \
+    "${GITHUB}/meta/fbthrift/archive/refs/tags/${FB_OS_VERSION}.tar.gz" \
     "." -DBUILD_SHARED_LIBS=OFF -Denable_tests=OFF \
     "-DCMAKE_CXX_FLAGS=${CXX_FLAGS} -fvisibility=default"
 
 build_pkg "proxygen" \
-    "${GITHUB}/facebook/proxygen/archive/refs/tags/${FB_OS_VERSION}.tar.gz" \
+    "${GITHUB}/meta/proxygen/archive/refs/tags/${FB_OS_VERSION}.tar.gz" \
     "." -DBUILD_SHARED_LIBS=ON
 
 DATASKETCHES_VERSION="5.2.0"

@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
 
 set -e
 
@@ -8,7 +10,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/config.sh"
 source "${SCRIPT_DIR}/../../scripts/fetch_docker_image_from_s3.sh"
 
-IMAGE_NAME="ghcr.io/facebookincubator/velox-dev:adapters"
+IMAGE_NAME="ghcr.io/velox-foundation/velox-dev:adapters"
 
 ARCH=$(uname -m)
 BUCKET_SUBDIR="velox-docker-images"
