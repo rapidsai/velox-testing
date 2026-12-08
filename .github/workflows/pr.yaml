@@ -63,7 +63,7 @@ jobs:
       - name: Checkout Velox
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
         with:
-          repository: facebookincubator/velox
+          repository: velox-foundation/velox
           ref: main
           path: velox
           fetch-depth: 0
@@ -95,6 +95,18 @@ jobs:
           filter: blob:none
           persist-credentials: false
 
+      - name: Read RAPIDS branch from cuDF
+        id: rapids-branch
+        shell: bash
+        run: |
+          branch="$(tr -d '[:space:]' < cudf/RAPIDS_BRANCH)"
+          if [[ -z "${branch}" ]]; then
+            echo "::error file=cudf/RAPIDS_BRANCH::Could not read RAPIDS branch"
+            exit 1
+          fi
+          echo "branch: ${branch}"
+          echo "branch=${branch}" >> "${GITHUB_OUTPUT}"
+
       - name: Checkout KvikIO
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
         with:
@@ -119,7 +131,7 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
         with:
           repository: rapidsai/rapidsmpf
-          ref: main
+          ref: ${{ steps.rapids-branch.outputs.branch }}
           path: rapidsmpf
           fetch-depth: 0
           filter: blob:none
@@ -193,7 +205,6 @@ jobs:
             SCCACHE_DIST_AUTH_TYPE=token
             SCCACHE_DIST_AUTH_TOKEN=${{ env.SCCACHE_DIST_AUTH_TOKEN }}
             SCCACHE_DIST_FALLBACK_TO_LOCAL_COMPILE=false
-            SCCACHE_DIST_MAX_RETRIES=inf
             SCCACHE_ERROR_LOG=/home/coder/velox-testing/sccache.log
             SCCACHE_IDLE_TIMEOUT=0
             SCCACHE_REGION=${{ vars.AWS_REGION }}
@@ -202,6 +213,13 @@ jobs:
             set -euo pipefail
             rapids-make-pip-env || :
             cd /home/coder/velox-testing
+            dist_status="$(sccache --dist-status)"
+            server_count="$(jq -er '(.SchedulerStatus?[1].servers? // []) | length' <<<"${dist_status}")"
+            echo "sccache-dist servers: ${server_count}"
+            if (( server_count == 0 )); then
+              echo "::error::sccache-dist scheduler has no available servers"
+              exit 1
+            fi
             sccache --zero-stats
             build-all -j0
             sccache --show-adv-stats
