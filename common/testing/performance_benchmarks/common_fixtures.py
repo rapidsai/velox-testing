@@ -4,6 +4,7 @@
 
 import pytest
 
+from ..test_utils import get_queries
 from .cache_utils import drop_cache
 
 
@@ -35,9 +36,9 @@ def drop_cache_once(request):
 
 
 @pytest.fixture(scope="module")
-def benchmark_queries(request, tpch_queries, tpcds_queries):
-    if request.node.obj.BENCHMARK_TYPE == "tpch":
-        return tpch_queries
-    else:
-        assert request.node.obj.BENCHMARK_TYPE == "tpcds"
-        return tpcds_queries
+def benchmark_queries(request):
+    benchmark_type = request.node.obj.BENCHMARK_TYPE
+    if benchmark_type == "custom":
+        return get_queries("custom", request.config.getoption("--queries-file"))
+    # Requested by name so that a run sets up only the fixture of its own benchmark type.
+    return request.getfixturevalue(f"{benchmark_type}_queries")
