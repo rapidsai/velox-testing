@@ -215,7 +215,7 @@ jobs:
           network: host
           allow: network.host
           build-contexts: |
-            ghcr.io/facebookincubator/velox-dev:adapters=docker-image://${{ steps.deps.outputs.image }}
+            ghcr.io/velox-foundation/velox-dev:adapters=docker-image://${{ steps.deps.outputs.image }}
           build-args: |
             BUILD_WITH_VELOX_ENABLE_CUDF=${{ matrix.build == 'cpu' && 'OFF' || 'ON' }}
             CUDA_ARCHITECTURES=${{ startsWith(matrix.build, '13.') && '75;80;86;90;100;120' || startsWith(matrix.build, '12.') && '70;75;80;86;90;100;120' || '70' }}

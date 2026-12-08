@@ -7,7 +7,7 @@ set -e
 source ./config.sh
 source ../../scripts/upload_docker_image_to_s3.sh
 
-IMAGE_NAME="ghcr.io/facebookincubator/velox-dev:adapters"
+IMAGE_NAME="ghcr.io/velox-foundation/velox-dev:adapters"
 
 ARCH=$(uname -m)
 BUCKET_SUBDIR="velox-docker-images"

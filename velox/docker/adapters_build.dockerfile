@@ -13,7 +13,7 @@ RUN mv /tmp/ninja-linux-aarch64.zip /tmp/ninja-linux.zip
 FROM ninja-${TARGETARCH} AS ninja
 RUN unzip -d /usr/bin -o /tmp/ninja-linux.zip
 
-FROM ghcr.io/facebookincubator/velox-dev:adapters
+FROM ghcr.io/velox-foundation/velox-dev:adapters
 ARG TARGETARCH
 
 # Do this separate so changing unrelated build args doesn't invalidate nsys installation layer
