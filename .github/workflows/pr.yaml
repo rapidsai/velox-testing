@@ -74,8 +74,15 @@ jobs:
         id: rapids-pins
         shell: bash
         run: |
-          cmake_file=velox/CMake/resolve_dependency_modules/cudf.cmake
-          for name in cudf kvikio rmm ucxx; do
+          for spec in \
+            cudf:velox/CMake/resolve_dependency_modules/cudf.cmake \
+            kvikio:velox/CMake/resolve_dependency_modules/cudf.cmake \
+            rmm:velox/CMake/resolve_dependency_modules/cudf.cmake \
+            ucxx:velox/CMake/resolve_dependency_modules/cudf.cmake \
+            rapids_cmake:velox/CMake/resolve_dependency_modules/rapids-cmake-source.cmake
+          do
+            name="${spec%%:*}"
+            cmake_file="${spec#*:}"
             sha="$(sed -nE "s/^[[:space:]]*set\(VELOX_${name}_COMMIT ([0-9a-f]{40})\)/\1/p" "${cmake_file}")"
             if [[ ! "${sha}" =~ ^[0-9a-f]{40}$ ]]; then
               echo "::error file=${cmake_file}::Could not find a unique VELOX_${name}_COMMIT pin"
@@ -202,6 +209,7 @@ jobs:
             AWS_ACCESS_KEY_ID=${{ env.AWS_ACCESS_KEY_ID }}
             AWS_SECRET_ACCESS_KEY=${{ env.AWS_SECRET_ACCESS_KEY }}
             AWS_SESSION_TOKEN=${{ env.AWS_SESSION_TOKEN }}
+            RAPIDS_CMAKE_SHA=${{ steps.rapids-pins.outputs.rapids_cmake }}
             SCCACHE_DIST_AUTH_TYPE=token
             SCCACHE_DIST_AUTH_TOKEN=${{ env.SCCACHE_DIST_AUTH_TOKEN }}
             SCCACHE_DIST_FALLBACK_TO_LOCAL_COMPILE=false
@@ -221,7 +229,7 @@ jobs:
               exit 1
             fi
             sccache --zero-stats
-            build-all -j0
+            build-all -j0 "-Drapids-cmake-sha=${RAPIDS_CMAKE_SHA}"
             sccache --show-adv-stats
 
       - if: ${{ !cancelled() }}
