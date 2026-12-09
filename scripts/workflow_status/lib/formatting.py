@@ -85,13 +85,14 @@ def build_run_summary(
             duration = f"{hours}h {minutes}m {seconds}s"
         except (KeyError, ValueError, TypeError):
             pass
-    icon = "🟩" if conclusion == "success" else "🟥" if status == "completed" else "⏳"
+    run_url = run.get("url", "")
+    run_id = run.get("databaseId") or run_url.rstrip("/").rsplit("/", 1)[-1]
+    run_link = f" (<{run_url}|run {escape_slack(str(run_id))}>)" if run_url else ""
     progress = f"Finished in {duration}" if status == "completed" else "In progress"
-    lines = [f"Workflow '{name}' {result}:", "", f"{icon} {progress}: Pass: {passed}/{len(jobs)} ({percentage}%)"]
+    lines = [f"Workflow '{name}'{run_link} {result}:", "", f"{progress}: Pass: {passed}/{len(jobs)} ({percentage}%)"]
     other_counts = [f"{count} {label}" for label, count in sorted(counts.items()) if label != "success"]
     if other_counts:
         lines[-1] += " | " + " · ".join(other_counts)
-    lines.extend(["", f"Details: {run.get('url', '')}"])
     if failure_groups:
         label = "AI failure analysis" if analyze_cause else "Failure summary"
         run_number = f" #{run['number']}" if run.get("number") else ""

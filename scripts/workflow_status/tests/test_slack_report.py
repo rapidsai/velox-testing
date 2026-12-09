@@ -36,6 +36,27 @@ class ReportTests(unittest.TestCase):
             "updatedAt": "2026-11-30T07:33:25Z",
         }
 
+    def test_success_summary_uses_native_slack_link_and_two_paragraphs(self):
+        run_url = "https://github.com/rapidsai/velox-testing/actions/runs/48233449273"
+        run = {
+            **self.run,
+            "url": run_url,
+            "databaseId": 48233449273,
+            "conclusion": "success",
+            "startedAt": "2026-12-09T05:00:00Z",
+            "updatedAt": "2026-12-09T08:35:50Z",
+        }
+        summary = build_run_summary(run, [job("passed") for _ in range(37)], [])
+        self.assertEqual(
+            summary,
+            f"Workflow 'velox-nightly' (<{run_url}|run 48233449273>) has succeeded:\n\n"
+            "Finished in 3h 35m 50s: Pass: 37/37 (100%)",
+        )
+        section = build_report(summary, [])["parent"]["blocks"][0]["text"]
+        self.assertEqual(section, {"type": "mrkdwn", "text": summary})
+        self.assertNotIn("[run ", section["text"])
+        self.assertNotIn("Details:", section["text"])
+
     def test_summary_bounds_failure_index_and_counts_states(self):
         groups = [[job("failed " + "x" * 500, "failure")] for _ in range(12)]
         jobs = [group[0] for group in groups] + [
@@ -56,7 +77,7 @@ class ReportTests(unittest.TestCase):
         jobs = [job("cpu amd64", "failure"), {**job("cpu arm64", "failure"), "databaseId": 456}]
         title = "SharedArbitration concurrent test crashes with SIGSEGV"
         summary = build_run_summary(self.run, jobs, [jobs], [title])
-        self.assertIn("Workflow 'velox-nightly' has failed:", summary)
+        self.assertIn(f"Workflow 'velox-nightly' (<{self.run['url']}|run 1>) has failed:", summary)
         self.assertIn("Finished in 2h 33m 25s: Pass: 0/2 (0%)", summary)
         self.assertIn("AI failure analysis — workflow run #322", summary)
         self.assertIn("1 failure group covering 2 failed jobs.", summary)
