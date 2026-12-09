@@ -60,7 +60,7 @@ def build_run_summary(
     status = run.get("status", "unknown")
     conclusion = run.get("conclusion") or status
     name = escape_slack(run.get("workflowName", "unknown"))
-    result = {"success": "has succeeded", "failure": "has failed", "cancelled": "was cancelled"}.get(
+    result = {"success": "succeeded", "failure": "failed", "cancelled": "was cancelled"}.get(
         conclusion, f"is {escape_slack(conclusion)}"
     )
     counts = Counter(
@@ -87,9 +87,10 @@ def build_run_summary(
             pass
     run_url = run.get("url", "")
     run_id = run.get("databaseId") or run_url.rstrip("/").rsplit("/", 1)[-1]
-    run_link = f" (<{run_url}|run {escape_slack(str(run_id))}>)" if run_url else ""
-    progress = f"Finished in {duration}" if status == "completed" else "In progress"
-    lines = [f"Workflow '{name}'{run_link} {result}:", "", f"{progress}: Pass: {passed}/{len(jobs)} ({percentage}%)"]
+    run_link = f" <{run_url}|run {escape_slack(str(run_id))}>" if run_url else ""
+    timing = f" in {duration}" if status == "completed" else ""
+    icon = "🟩" if conclusion == "success" else "🟥" if status == "completed" else "⏳"
+    lines = [f"{name}{run_link} {result}{timing}.", f"{icon} Pass: {passed}/{len(jobs)} ({percentage}%)"]
     other_counts = [f"{count} {label}" for label, count in sorted(counts.items()) if label != "success"]
     if other_counts:
         lines[-1] += " | " + " · ".join(other_counts)
