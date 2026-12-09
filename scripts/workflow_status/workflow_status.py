@@ -13,6 +13,7 @@ the report to Slack via ``--slack``.
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -24,7 +25,9 @@ from lib.formatting import (
     EMOJI_HOURGLASS,
     OutputBuffer,
     build_job_table,
+    build_run_summary,
     format_failure_detail,
+    format_failure_reply,
     status_emoji,
 )
 from lib.gh import detect_repo, fetch_jobs, fetch_log, fetch_run
@@ -39,7 +42,7 @@ from lib.similarity import (
     error_similarity,
     group_similar_blocks,
 )
-from lib.slack import build_payload, send_webhook
+from lib.slack import build_report, send_report
 from lib.upstream import classify_repos, find_related_github_items
 
 # ---------------------------------------------------------------------------
@@ -58,7 +61,9 @@ def parse_args() -> argparse.Namespace:
         epilog="""\
 environment variables:
   REPO=owner/repo              repo to query (default: auto-detect via gh)
-  SLACK_WEBHOOK_URL=url        Slack webhook URL (required when --slack is set)
+  SLACK_BOT_TOKEN=token        Slack bot token with chat:write (for threaded reports)
+  SLACK_CHANNEL_ID=id          Slack destination channel (required with bot token)
+  SLACK_WEBHOOK_URL=url        Fallback webhook (sends summary only)
   LOG_TAIL_LINES=N             log tail lines per failure (default: 150)
   GH_RETRIES=N                 gh CLI retry count (default: 5)
   GH_RETRY_SLEEP_SECONDS=N     initial retry backoff in seconds (default: 2)
@@ -81,7 +86,8 @@ examples:
     p.add_argument("--job-id", type=int, default=None, help="analyse only this specific job ID within the run")
     p.add_argument("--repo", default="", help="GitHub repo (owner/repo). Auto-detected if omitted")
     p.add_argument("--output", default="", help="write Slack Block Kit JSON payload to this file")
-    p.add_argument("--slack", action="store_true", default=False, help="send the report to Slack via SLACK_WEBHOOK_URL")
+    p.add_argument("--slack-report", default="", help="write parent/replies JSON for threaded Slack delivery")
+    p.add_argument("--slack", action="store_true", default=False, help="send a summary and threaded details to Slack")
     p.add_argument("--print-logs", action="store_true", default=False, help="print failed log tails for each failure")
     p.add_argument("--no-cause", action="store_true", default=False, help="disable AI cause analysis")
     p.add_argument("--no-fix", action="store_true", default=False, help="disable AI fix suggestions")
@@ -120,10 +126,11 @@ def _process_failed_job(
     wf_name: str,
     config: Config,
     tracker: TokenTracker,
-) -> tuple[str, list[tuple[str, str, str]]]:
+    group_jobs: list[dict],
+) -> tuple[str, str, str]:
     """Analyse a single failed job.
 
-    Returns ``(formatted_mrkdwn, [(stacktrace, cause, fix), ...])``.
+    Returns ``(full_detail, slack_reply, summary_title)``.
     """
     job_name = job.get("name", "unknown")
     failed_steps = _get_failed_steps(job)
@@ -149,6 +156,7 @@ def _process_failed_job(
         )
 
     stacktraces: list[tuple[str, str, str]] = []
+    title = f"Failure in {job_name}"
 
     if not job_log_content.strip():
         stacktraces.append(("(no logs available)", "Unable to fetch logs for this job", "Check the run link above"))
@@ -157,7 +165,7 @@ def _process_failed_job(
         block_groups = group_similar_blocks(blocks)
         rep_indices = [grp[0] for grp in block_groups]
 
-        ai_results: dict[int, tuple[str, str, str]] = {}
+        ai_results: dict[int, tuple[str, str, str, str]] = {}
         if config.analyze_cause and rep_indices:
             with ThreadPoolExecutor(max_workers=config.max_ai_workers) as ai_pool:
                 futs = {
@@ -177,12 +185,14 @@ def _process_failed_job(
                     try:
                         ai_results[bidx] = fut.result()
                     except Exception:
-                        ai_results[bidx] = ("", "Unable to determine cause", "Pending investigation")
+                        ai_results[bidx] = ("", "Unable to determine cause", "Pending investigation", "")
 
         for grp in block_groups:
             rep_bidx = grp[0]
             block = blocks[rep_bidx]
-            ai_st, cause, fix = ai_results.get(rep_bidx, ("", "", ""))
+            ai_st, cause, fix, block_title = ai_results.get(rep_bidx, ("", "", "", ""))
+            if rep_bidx == rep_indices[0] and block_title:
+                title = block_title
             display_st = ai_st if ai_st else "\n".join([ln for ln in block.splitlines() if ln.strip()][:5])
             stacktraces.append((display_st, cause, fix))
 
@@ -199,7 +209,10 @@ def _process_failed_job(
         analyze_cause=config.analyze_cause,
         analyze_fix=config.analyze_fix,
     )
-    return detail, stacktraces
+    reply = format_failure_reply(
+        idx, title, group_jobs, stacktraces, related_items, run_url, config.analyze_cause, config.analyze_fix
+    )
+    return detail, reply, title
 
 
 # ---------------------------------------------------------------------------
@@ -267,9 +280,15 @@ def main() -> None:
     out.print("*Status Summary:*")
     out.print()
     out.print("```")
-    for line in build_job_table(jobs):
+    table_lines = build_job_table(jobs)
+    for line in table_lines:
         out.print(line)
     out.print("```")
+
+    reply_details: list[str] = []
+    group_titles: dict[int, str] = {}
+    reply_results: dict[int, str] = {}
+    failure_groups: list[list[dict]] = []
 
     # ---- Identify failed / in-progress / skipped jobs ----------------------
     failed_jobs = [
@@ -319,6 +338,7 @@ def main() -> None:
                 error_groups.append([i])
 
         # Process representative jobs concurrently
+        failure_groups = [[failed_jobs[i] for i in group] for group in error_groups]
         display_idx = 0
         results_map: dict[int, str] = {}
 
@@ -336,15 +356,22 @@ def main() -> None:
                     wf_name,
                     config,
                     tracker,
+                    [failed_jobs[i] for i in member_indices],
                 )
                 fut_map[fut] = (display_idx, member_indices)
 
             for fut in as_completed(fut_map):
                 didx, member_indices = fut_map[fut]
                 try:
-                    detail_text, _ = fut.result()
+                    detail_text, reply_text, title = fut.result()
                 except Exception as exc:
                     detail_text = f"\n*{didx}. (error processing failure: {exc})*\n"
+                    title = "Failure analysis unavailable"
+                    reply_text = format_failure_reply(
+                        didx, title, [failed_jobs[i] for i in member_indices], [], "", run_url, False, False
+                    )
+                group_titles[didx] = title
+                reply_results[didx] = reply_text
 
                 dup_indices = member_indices[1:]
                 if dup_indices:
@@ -367,6 +394,7 @@ def main() -> None:
 
         first = True
         for didx in sorted(results_map):
+            reply_details.append(reply_results[didx])
             if not first:
                 out.print()
                 out.print("---")
@@ -388,9 +416,19 @@ def main() -> None:
     if config.output:
         out.flush_to_file(config.output)
 
+    report = build_report(
+        build_run_summary(
+            run, jobs, failure_groups, [group_titles[i] for i in sorted(group_titles)], config.analyze_cause
+        ),
+        reply_details,
+    )
+    if config.slack_report:
+        with open(config.slack_report, "w", encoding="utf-8") as report_file:
+            json.dump(report, report_file, indent=2, ensure_ascii=False)
+
     if config.slack:
-        payload = build_payload(out.text())
-        send_webhook(payload, config.slack_webhook_url)
+        if not send_report(report, config.slack_bot_token, config.slack_channel_id, config.slack_webhook_url):
+            sys.exit(1)
 
     token_summary = tracker.summary(config)
     if token_summary:

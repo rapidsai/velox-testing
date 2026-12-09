@@ -208,13 +208,14 @@ def analyze_block(
     related_items: str,
     config: Config,
     tracker: TokenTracker,
-) -> tuple[str, str, str]:
-    """Run AI analysis on one failure block.  Returns ``(stacktrace, cause, fix)``."""
+) -> tuple[str, str, str, str]:
+    """Return ``(stacktrace, cause, fix, title)`` for one failure block."""
     resp = _analyze_with_claude(block, job_name, wf_name, related_items, config, tracker)
 
     stacktrace = ""
     cause = ""
     fix = ""
+    title = ""
 
     st_match = re.search(
         r"STACKTRACE:\s*(.*?)\s*END_STACKTRACE",
@@ -227,9 +228,11 @@ def analyze_block(
         stacktrace = "\n".join(st_lines[:5])
 
     for line in resp.splitlines():
-        if line.upper().startswith("CAUSE:"):
+        if line.upper().startswith("TITLE:"):
+            title = re.sub(r"^TITLE:\s*", "", line, flags=re.IGNORECASE).strip()[:120]
+        elif line.upper().startswith("CAUSE:"):
             cause = re.sub(r"^CAUSE:\s*", "", line, flags=re.IGNORECASE)
         elif line.upper().startswith("FIX:"):
             fix = re.sub(r"^FIX:\s*", "", line, flags=re.IGNORECASE)
 
-    return stacktrace, cause, fix
+    return stacktrace, cause, fix, title

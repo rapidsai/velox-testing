@@ -27,6 +27,7 @@ class Config:
     job_id: int | None = None
     repo: str = ""
     output: str = ""
+    slack_report: str = ""
     slack: bool = False
     print_logs: bool = False
     analyze_cause: bool = True
@@ -43,6 +44,8 @@ class Config:
     anthropic_auth_token: str = ""
 
     slack_webhook_url: str = ""
+    slack_bot_token: str = ""
+    slack_channel_id: str = ""
 
     max_gh_workers: int = 12
     max_ai_workers: int = 4
@@ -55,6 +58,7 @@ def load_from_args(args) -> Config:
         job_id=getattr(args, "job_id", None),
         repo=getattr(args, "repo", "") or "",
         output=getattr(args, "output", "") or "",
+        slack_report=getattr(args, "slack_report", "") or "",
         slack=getattr(args, "slack", False),
         print_logs=getattr(args, "print_logs", False),
         analyze_cause=not getattr(args, "no_cause", False),
@@ -84,6 +88,8 @@ def load_from_args(args) -> Config:
     )
 
     cfg.slack_webhook_url = os.environ.get("SLACK_WEBHOOK_URL", "")
+    cfg.slack_bot_token = os.environ.get("SLACK_BOT_TOKEN", "")
+    cfg.slack_channel_id = os.environ.get("SLACK_CHANNEL_ID", "")
 
     os.environ["ANTHROPIC_BASE_URL"] = cfg.anthropic_base_url
     os.environ["CLAUDE_MODEL"] = cfg.claude_model
