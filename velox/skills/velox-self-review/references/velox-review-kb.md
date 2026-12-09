@@ -84,6 +84,28 @@ judgment on whether it is actionable; in production it is the whole diagnosis.
 **PR size and scope.** Review effectiveness drops past ~400 lines
 (`CONTRIBUTING.md`). Mixed concerns make both review and bisecting harder.
 
+## Component notes
+
+Facts about Velox's structure that decide whether a change is complete. Check
+the ones that touch the change during Step 3.
+
+- **Scan filters have more than one source.** A `ScanSpec` filter comes from
+  the query or from a dynamic filter that a join pushes into the scan
+  (`DataSource::addDynamicFilter`, then `ScanSpec::setFilter`). Code that
+  rejects or throws on a filter also fails join queries in the middle of a
+  scan.
+- **Statistics prune at two levels.** Whole splits are pruned with
+  `common::testFilters` on file statistics, called from `FileSplitReader`, and
+  row groups or stripes with `SelectiveColumnReader::filterRowGroups`. A guard,
+  version check, or type case added at one level usually belongs at the other.
+- **Shared layers are format-neutral.** `velox/dwio/common` and
+  `velox/connectors/common` serve Parquet, DWRF, and Nimble. Format-specific
+  parameters and behavior belong behind the format's own reader.
+- **Data outlives the code that reads it.** Files from old writers carry their
+  writers' bugs (Parquet statistics from old parquet-mr releases, for example),
+  and workers of different versions talk to each other during rolling upgrades.
+  New readers and protocol changes have to accept both.
+
 ## Naming conventions
 
 | Casing             | Applies to                         |

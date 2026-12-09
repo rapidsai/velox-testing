@@ -32,10 +32,10 @@ local code only; to review someone else's PR, check out their branch.
 
 ## References
 
-| File                                   | Holds                                                         | Read                                                         |
-| -------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------ |
-| `references/velox-review-checklist.md` | Fixed list of recurring review findings                       | In Step 4, item by item                                      |
-| `references/velox-review-kb.md`        | Sources, severity grading, why rules exist, judgment areas    | When grading or citing a finding, or a rule needs more depth |
+| File                                   | Holds                                                                       | Read                                                                 |
+| -------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `references/velox-review-checklist.md` | Fixed list of recurring review findings                                     | In Step 4, item by item                                              |
+| `references/velox-review-kb.md`        | Sources, severity grading, why rules exist, component notes, judgment areas | Component notes in Step 3; the rest when grading or citing a finding |
 
 ## Step 1: Read the standards
 
@@ -89,18 +89,24 @@ new_source_files() {
 }
 ```
 
-Ask the author about untracked files that look related but were filtered out.
-Append `-- <path>...` when paths were given. Stop if the change set is empty.
+List in the Summary any untracked files that look related but were filtered
+out. Append `-- <path>...` when paths were given. Stop if the change set is
+empty.
 
-Run `git log --format='%h %ae %s' "$MERGE_BASE"..HEAD`. Commits by other
-authors mean the base ref is stale: stop and tell the author to fetch or pass
-`--base`. The commit subjects stand in for a PR title and description.
+Run `git log --format='%h %ae %s' "$MERGE_BASE"..HEAD`. The commit subjects
+stand in for a PR title and description; treat their claims as things to
+verify. Commits by other authors are normal on a shared branch or a checked-out
+PR: review them, and do not stop. If the range looks like upstream history
+instead, such as many unrelated authors, say in the Summary that the base ref
+may be stale and give the fetch or `--base` command.
 
 ## Step 3: Explore freely
 
 Review the way an experienced Velox reviewer would, following whatever looks
-wrong. Rank correctness and safety first, then readability, tests, and
-organization.
+wrong. Keep a running list of every potential problem as you go, however small
+or uncertain, and rank only at the end. There is no cap on findings: a
+correctness bug left out costs more than one extra 🟡. Rank correctness and
+safety first, then readability, tests, and organization.
 
 - Read every new and modified file in full. Above 1500 lines, read at least the
   class declaration, constructor, destructor, every changed method, and context
@@ -115,21 +121,33 @@ organization.
 - Trace boundaries (null, empty, max, first and last iteration), failure modes,
   concurrency, and the lifetime of every temporary across async or stream work.
 - Use `git log` and `git blame` to recover intent.
+- Check the KB's component notes that touch the change.
 - Classify the change type: bug fix, performance, new API, refactor, new
   function, tests only, or docs only. Mixed types are a finding in themselves.
 
 Then ask of the change:
 
 - What happens to each new message, state, or resource across its whole
-  lifecycle, including while in flight during close, cancel, or teardown?
+  lifecycle, including while in flight during close, cancel, or teardown, after
+  a send fails, and after the peer has already finished?
 - Which paths across components and connectors skip the new logic, such as
-  filter-only columns, or Iceberg where Hive is handled?
+  filter-only columns, or Iceberg where Hive is handled? Which existing callers
+  newly reach it with inputs nobody tested, such as dynamic filters, or the
+  file-level path next to the row-group one?
+- What does the change trust that something else produced: file statistics and
+  metadata, wire messages, configs, another operator's output? What do older
+  writers, older or newer builds, and other engines put there? Can older builds
+  still read what this writes, on the wire or on disk?
 - Is each guard or fallback the narrowest correct one, not over-conservative?
 - Is this change the second copy of an existing pattern? Should it share one
   helper or rule?
 - Do arguments with side effects depend on evaluation order?
 - Does type dispatch cover exactly what the docs and declared signatures allow?
-- Can older builds still read what this writes, on the wire or on disk?
+- What does each batch, row, or call cost as state grows? Look for copies,
+  rebuilds, and allocations proportional to accumulated state, not to input.
+- Which test reaches each new branch, error path, and cleanup or unwind
+  handler? Which input shapes do the tests miss, such as partial matches, mixed
+  batches, or the last of many?
 - Do the new tests run in CI, given `DEBUG_ONLY_TEST_F`, labels, build flags,
   and the CI configs?
 
@@ -137,7 +155,11 @@ Then ask of the change:
 
 Work through `references/velox-review-checklist.md` against the changed lines:
 every general section plus the row for the change type. It catches the
-recurring misses that free exploration skips. Do not re-report Step 3 findings.
+recurring misses that free exploration skips. Its findings add to the Step 3
+list and never replace one; most are 🟢. Do not re-report Step 3 findings.
+
+Before writing the output, verify every item on the list against the code,
+including any claim that something is correct or safe.
 
 ## Output
 
@@ -157,7 +179,7 @@ Use this format so reviews read the same across authors:
 - **F3** [file:line] Issue.
 
 ### Positive Observations
-<Optional, 1-2 sentences.>
+<Optional, 1-2 sentences, only on what you verified.>
 ```
 
 Grade by impact, per the KB's severity table: 🔴 is for correctness, safety,

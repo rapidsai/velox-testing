@@ -16,7 +16,8 @@ for severity, a rule's source, or its rationale, see `velox-review-kb.md`.
 - 🔴 An operator's `getOutput()` returns a member with `std::move()`.
 - GPU and cuDF calls pass the intended `stream` and `mr`, checked against the
   declaration; 🔴 only when the slip races or frees memory still in use.
-- Wire and file formats stay readable by older builds, or the break is stated.
+- Wire and file formats stay readable by older builds, or the break is stated;
+  data from older writers and builds is still read correctly.
 - No silent workaround of an infrastructure, CI, or upstream bug.
 - Overrides match the base class's virtuals; patterns match sibling operators.
 - Null, empty, max, overflow, NaN and Inf, and first and last iterations are
