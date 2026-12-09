@@ -219,6 +219,33 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(_post_message({"text": "summary"}, "token"), "123.456")
         sleep.assert_called_once_with(2)
 
+    def test_main_uses_matching_variant_resolver_for_source_links(self):
+        failed = job("pinned / velox-test / cpu", "failure")
+        resolver = {**job("pinned / resolve-commits"), "databaseId": 456}
+        upstream = {**job("upstream / resolve-commits"), "databaseId": 789}
+        config = Config(run_id=1, repo="example/testing", analyze_cause=False, print_logs=True)
+        raw_log = f"{failed['name']}\tRun tests\t/workspace/velox/velox/exec/tests/TaskTest.cpp:3963: Failure"
+        sha = "b" * 40
+        with (
+            patch.object(workflow_status, "parse_args", return_value=Mock()),
+            patch.object(workflow_status, "load_from_args", return_value=config),
+            patch.object(workflow_status.shutil, "which", return_value="gh"),
+            patch.object(workflow_status, "fetch_run", return_value=self.run),
+            patch.object(workflow_status, "fetch_jobs", return_value=[failed, resolver, upstream]),
+            patch.object(workflow_status, "fetch_log", return_value=raw_log),
+            patch.object(
+                workflow_status, "fetch_job_log", return_value=f"VELOX_REPO: example/pinned\nVelox SHA: {sha}"
+            ) as fetch,
+            patch.object(workflow_status, "_process_failed_job", return_value=("detail", "reply", "title")) as process,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            workflow_status.main()
+        fetch.assert_called_once_with(1, 456, config)
+        self.assertEqual(
+            process.call_args.args[-1]["TaskTest.cpp:3963"],
+            f"https://github.com/example/pinned/blob/{sha}/velox/exec/tests/TaskTest.cpp#L3963",
+        )
+
     def test_main_exports_full_and_thread_reports_offline(self):
         for conclusion in ("success", "failure"):
             with self.subTest(conclusion=conclusion), tempfile.TemporaryDirectory() as directory:

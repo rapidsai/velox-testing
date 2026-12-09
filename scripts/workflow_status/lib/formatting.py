@@ -14,6 +14,7 @@ from datetime import datetime
 
 from . import slack as slack_mod
 from .logs import strip_code_fences
+from .sources import link_analysis
 
 # ---- Emoji constants -------------------------------------------------------
 
@@ -129,11 +130,13 @@ def format_failure_reply(
     run_url: str,
     analyze_cause: bool,
     analyze_fix: bool,
+    source_refs: dict[str, str] | None = None,
 ) -> str:
     """Render a failure group with Explanation, Evidence, and Jobs."""
     count = len(jobs)
-    lines = [f"*{idx}. {escape_slack(title)}* — {count} {'job' if count == 1 else 'jobs'}"]
-    explanations = [escape_slack(cause) for _, cause, _ in stacktraces if cause] if analyze_cause else []
+    source_refs = source_refs or {}
+    lines = [f"*{idx}. {link_analysis(title, source_refs)}* — {count} {'job' if count == 1 else 'jobs'}"]
+    explanations = [link_analysis(cause, source_refs) for _, cause, _ in stacktraces if cause] if analyze_cause else []
     lines.append(
         "*Explanation:* "
         + ("\n".join(explanations) or "Failure analysis unavailable; inspect the evidence and linked jobs.")
@@ -145,11 +148,23 @@ def format_failure_reply(
         name = escape_slack(job.get("name", "unknown"))
         job_id = job.get("databaseId")
         lines.append(f"• <{run_url}/job/{job_id}|{name}>" if job_id and run_url else f"• {name}")
-    fixes = [escape_slack(fix) for _, _, fix in stacktraces if fix] if analyze_cause and analyze_fix else []
+    fixes = (
+        [link_analysis(fix, source_refs) for _, _, fix in stacktraces if fix] if analyze_cause and analyze_fix else []
+    )
     if fixes:
         lines.append("*Suggested fix / investigation:* " + "\n".join(fixes))
     if related_items:
         lines.extend(["*Related issues/PRs:*", related_items])
+    # Links inside a fenced stacktrace would display literally; list them separately.
+    evidence_text = "\n".join(st for st, _, _ in stacktraces)
+    cited = {}
+    for reference, url in source_refs.items():
+        if reference in evidence_text:
+            label = reference.rsplit("/", 1)[-1]
+            cited.setdefault(url, label)
+    if cited:
+        lines.append("*Source:*")
+        lines.extend(f"• <{url}|{escape_slack(label)}>" for url, label in cited.items())
     return "\n".join(lines)
 
 

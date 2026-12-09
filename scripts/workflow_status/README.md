@@ -8,6 +8,12 @@ fixes and related issues follow those core fields. The first ten groups appear
 in the channel index; every group is included in the thread. Successful runs
 post only a summary. Full job tables remain in the console and full report artifact.
 
+Analysis uses inline code for identifiers and test names. Source references found
+in job logs link to the repository and commit recorded by that variant's
+`resolve-commits` job. References inside evidence blocks are listed as clickable
+source links below the analysis. Missing or ambiguous provenance leaves a
+reference unlinked, rather than guessing a repository or using the latest code.
+
 ## Slack setup
 
 1. Give the notifier Slack app the `chat:write` bot scope, reinstall it if the
