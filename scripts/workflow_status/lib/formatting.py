@@ -14,6 +14,7 @@ from datetime import datetime
 
 from . import slack as slack_mod
 from .logs import strip_code_fences
+from .sources import link_analysis
 
 # ---- Emoji constants -------------------------------------------------------
 
@@ -60,7 +61,7 @@ def build_run_summary(
     status = run.get("status", "unknown")
     conclusion = run.get("conclusion") or status
     name = escape_slack(run.get("workflowName", "unknown"))
-    result = {"success": "has succeeded", "failure": "has failed", "cancelled": "was cancelled"}.get(
+    result = {"success": "succeeded", "failure": "failed", "cancelled": "was cancelled"}.get(
         conclusion, f"is {escape_slack(conclusion)}"
     )
     counts = Counter(
@@ -85,13 +86,15 @@ def build_run_summary(
             duration = f"{hours}h {minutes}m {seconds}s"
         except (KeyError, ValueError, TypeError):
             pass
+    run_url = run.get("url", "")
+    run_id = run.get("databaseId") or run_url.rstrip("/").rsplit("/", 1)[-1]
+    run_link = f" <{run_url}|run {escape_slack(str(run_id))}>" if run_url else ""
+    timing = f" in {duration}" if status == "completed" else ""
     icon = "🟩" if conclusion == "success" else "🟥" if status == "completed" else "⏳"
-    progress = f"Finished in {duration}" if status == "completed" else "In progress"
-    lines = [f"Workflow '{name}' {result}:", "", f"{icon} {progress}: Pass: {passed}/{len(jobs)} ({percentage}%)"]
+    lines = [f"{name}{run_link} {result}{timing}.", f"{icon} Pass: {passed}/{len(jobs)} ({percentage}%)"]
     other_counts = [f"{count} {label}" for label, count in sorted(counts.items()) if label != "success"]
     if other_counts:
         lines[-1] += " | " + " · ".join(other_counts)
-    lines.extend(["", f"Details: {run.get('url', '')}"])
     if failure_groups:
         label = "AI failure analysis" if analyze_cause else "Failure summary"
         run_number = f" #{run['number']}" if run.get("number") else ""
@@ -127,11 +130,13 @@ def format_failure_reply(
     run_url: str,
     analyze_cause: bool,
     analyze_fix: bool,
+    source_refs: dict[str, str] | None = None,
 ) -> str:
     """Render a failure group with Explanation, Evidence, and Jobs."""
     count = len(jobs)
-    lines = [f"*{idx}. {escape_slack(title)}* — {count} {'job' if count == 1 else 'jobs'}"]
-    explanations = [escape_slack(cause) for _, cause, _ in stacktraces if cause] if analyze_cause else []
+    source_refs = source_refs or {}
+    lines = [f"*{idx}. {link_analysis(title, source_refs)}* — {count} {'job' if count == 1 else 'jobs'}"]
+    explanations = [link_analysis(cause, source_refs) for _, cause, _ in stacktraces if cause] if analyze_cause else []
     lines.append(
         "*Explanation:* "
         + ("\n".join(explanations) or "Failure analysis unavailable; inspect the evidence and linked jobs.")
@@ -143,11 +148,23 @@ def format_failure_reply(
         name = escape_slack(job.get("name", "unknown"))
         job_id = job.get("databaseId")
         lines.append(f"• <{run_url}/job/{job_id}|{name}>" if job_id and run_url else f"• {name}")
-    fixes = [escape_slack(fix) for _, _, fix in stacktraces if fix] if analyze_cause and analyze_fix else []
+    fixes = (
+        [link_analysis(fix, source_refs) for _, _, fix in stacktraces if fix] if analyze_cause and analyze_fix else []
+    )
     if fixes:
         lines.append("*Suggested fix / investigation:* " + "\n".join(fixes))
     if related_items:
         lines.extend(["*Related issues/PRs:*", related_items])
+    # Links inside a fenced stacktrace would display literally; list them separately.
+    evidence_text = "\n".join(st for st, _, _ in stacktraces)
+    cited = {}
+    for reference, url in source_refs.items():
+        if reference in evidence_text:
+            label = reference.rsplit("/", 1)[-1]
+            cited.setdefault(url, label)
+    if cited:
+        lines.append("*Source:*")
+        lines.extend(f"• <{url}|{escape_slack(label)}>" for url, label in cited.items())
     return "\n".join(lines)
 
 

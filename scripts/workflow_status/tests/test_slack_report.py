@@ -36,6 +36,26 @@ class ReportTests(unittest.TestCase):
             "updatedAt": "2026-11-30T07:33:25Z",
         }
 
+    def test_success_summary_uses_native_slack_link_and_two_lines(self):
+        run_url = "https://github.com/rapidsai/velox-testing/actions/runs/48233449273"
+        run = {
+            **self.run,
+            "url": run_url,
+            "databaseId": 48233449273,
+            "conclusion": "success",
+            "startedAt": "2026-12-09T05:00:00Z",
+            "updatedAt": "2026-12-09T08:35:50Z",
+        }
+        summary = build_run_summary(run, [job("passed") for _ in range(37)], [])
+        self.assertEqual(
+            summary,
+            f"velox-nightly <{run_url}|run 48233449273> succeeded in 3h 35m 50s.\n🟩 Pass: 37/37 (100%)",
+        )
+        section = build_report(summary, [])["parent"]["blocks"][0]["text"]
+        self.assertEqual(section, {"type": "mrkdwn", "text": summary})
+        self.assertNotIn("[run ", section["text"])
+        self.assertNotIn("Details:", section["text"])
+
     def test_summary_bounds_failure_index_and_counts_states(self):
         groups = [[job("failed " + "x" * 500, "failure")] for _ in range(12)]
         jobs = [group[0] for group in groups] + [
@@ -56,8 +76,8 @@ class ReportTests(unittest.TestCase):
         jobs = [job("cpu amd64", "failure"), {**job("cpu arm64", "failure"), "databaseId": 456}]
         title = "SharedArbitration concurrent test crashes with SIGSEGV"
         summary = build_run_summary(self.run, jobs, [jobs], [title])
-        self.assertIn("Workflow 'velox-nightly' has failed:", summary)
-        self.assertIn("Finished in 2h 33m 25s: Pass: 0/2 (0%)", summary)
+        self.assertIn(f"velox-nightly <{self.run['url']}|run 1> failed in 2h 33m 25s.", summary)
+        self.assertIn("🟥 Pass: 0/2 (0%)", summary)
         self.assertIn("AI failure analysis — workflow run #322", summary)
         self.assertIn("1 failure group covering 2 failed jobs.", summary)
         self.assertIn(f"1. {title} · 2 jobs", summary)
@@ -198,6 +218,33 @@ class ReportTests(unittest.TestCase):
         ]
         self.assertEqual(_post_message({"text": "summary"}, "token"), "123.456")
         sleep.assert_called_once_with(2)
+
+    def test_main_uses_matching_variant_resolver_for_source_links(self):
+        failed = job("pinned / velox-test / cpu", "failure")
+        resolver = {**job("pinned / resolve-commits"), "databaseId": 456}
+        upstream = {**job("upstream / resolve-commits"), "databaseId": 789}
+        config = Config(run_id=1, repo="example/testing", analyze_cause=False, print_logs=True)
+        raw_log = f"{failed['name']}\tRun tests\t/workspace/velox/velox/exec/tests/TaskTest.cpp:3963: Failure"
+        sha = "b" * 40
+        with (
+            patch.object(workflow_status, "parse_args", return_value=Mock()),
+            patch.object(workflow_status, "load_from_args", return_value=config),
+            patch.object(workflow_status.shutil, "which", return_value="gh"),
+            patch.object(workflow_status, "fetch_run", return_value=self.run),
+            patch.object(workflow_status, "fetch_jobs", return_value=[failed, resolver, upstream]),
+            patch.object(workflow_status, "fetch_log", return_value=raw_log),
+            patch.object(
+                workflow_status, "fetch_job_log", return_value=f"VELOX_REPO: example/pinned\nVelox SHA: {sha}"
+            ) as fetch,
+            patch.object(workflow_status, "_process_failed_job", return_value=("detail", "reply", "title")) as process,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            workflow_status.main()
+        fetch.assert_called_once_with(1, 456, config)
+        self.assertEqual(
+            process.call_args.args[-1]["TaskTest.cpp:3963"],
+            f"https://github.com/example/pinned/blob/{sha}/velox/exec/tests/TaskTest.cpp#L3963",
+        )
 
     def test_main_exports_full_and_thread_reports_offline(self):
         for conclusion in ("success", "failure"):

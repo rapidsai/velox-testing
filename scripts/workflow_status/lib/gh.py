@@ -142,6 +142,13 @@ def fetch_log(run_id: int, config: Config, failed_only: bool = True) -> str | No
     return out
 
 
+def fetch_job_log(run_id: int, job_id: int, config: Config) -> str:
+    """Fetch one resolver job's logs without downloading every successful job."""
+    return (
+        run_gh_safe("run", "view", "-R", config.repo, str(run_id), "--job", str(job_id), "--log", config=config) or ""
+    )
+
+
 def detect_repo(config: Config) -> str:
     """Auto-detect the repo via ``gh repo view``."""
     out = run_gh_safe("repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner", config=config)

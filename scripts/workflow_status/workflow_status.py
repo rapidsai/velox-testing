@@ -30,7 +30,7 @@ from lib.formatting import (
     format_failure_reply,
     status_emoji,
 )
-from lib.gh import detect_repo, fetch_jobs, fetch_log, fetch_run
+from lib.gh import detect_repo, fetch_job_log, fetch_jobs, fetch_log, fetch_run
 from lib.logs import (
     extract_relevant_failures,
     filter_log_for_job,
@@ -43,6 +43,7 @@ from lib.similarity import (
     group_similar_blocks,
 )
 from lib.slack import build_report, send_report
+from lib.sources import source_links
 from lib.upstream import classify_repos, find_related_github_items
 
 # ---------------------------------------------------------------------------
@@ -127,6 +128,7 @@ def _process_failed_job(
     config: Config,
     tracker: TokenTracker,
     group_jobs: list[dict],
+    source_refs: dict[str, str] | None = None,
 ) -> tuple[str, str, str]:
     """Analyse a single failed job.
 
@@ -210,7 +212,15 @@ def _process_failed_job(
         analyze_fix=config.analyze_fix,
     )
     reply = format_failure_reply(
-        idx, title, group_jobs, stacktraces, related_items, run_url, config.analyze_cause, config.analyze_fix
+        idx,
+        title,
+        group_jobs,
+        stacktraces,
+        related_items,
+        run_url,
+        config.analyze_cause,
+        config.analyze_fix,
+        source_refs,
     )
     return detail, reply, title
 
@@ -261,6 +271,7 @@ def main() -> None:
         print(f"ERROR: no jobs found for run {config.run_id}", file=sys.stderr)
         sys.exit(1)
 
+    resolver_jobs = [j for j in jobs if j.get("name", "").endswith(" / resolve-commits")]
     if config.job_id:
         jobs = [j for j in jobs if j.get("databaseId") == config.job_id]
         if not jobs:
@@ -315,6 +326,15 @@ def main() -> None:
         if config.analyze_cause or config.print_logs:
             log_out = fetch_log(config.run_id, config, failed_only=True)
 
+        # Keep variant-specific provenance: pinned, staging, and upstream may differ.
+        resolver_logs = {}
+        failed_variants = {j.get("name", "").split(" / ")[0] for j in failed_jobs}
+        if log_out:
+            for resolver in resolver_jobs:
+                variant = resolver["name"].split(" / ")[0]
+                if variant in failed_variants:
+                    resolver_logs[variant] = fetch_job_log(config.run_id, resolver["databaseId"], config)
+
         # Group failed jobs by error similarity to deduplicate
         job_logs: list[str] = []
         for job in failed_jobs:
@@ -357,6 +377,10 @@ def main() -> None:
                     config,
                     tracker,
                     [failed_jobs[i] for i in member_indices],
+                    source_links(
+                        resolver_logs.get(failed_jobs[rep_idx].get("name", "").split(" / ")[0], ""),
+                        filter_log_for_job(log_out, failed_jobs[rep_idx].get("name", "")) if log_out else "",
+                    ),
                 )
                 fut_map[fut] = (display_idx, member_indices)
 
