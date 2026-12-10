@@ -84,6 +84,32 @@ judgment on whether it is actionable; in production it is the whole diagnosis.
 **PR size and scope.** Review effectiveness drops past ~400 lines
 (`CONTRIBUTING.md`). Mixed concerns make both review and bisecting harder.
 
+## What Velox reviewers flag most
+
+Mined from 2,487 review comments on 80 Velox PRs (March 2026). None of this is
+in the repository docs. Severity decides the order of findings; this table
+says what a correct change will still be asked to fix.
+
+| Theme                    | Share | Typical comment                                                  |
+| ------------------------ | ----- | ---------------------------------------------------------------- |
+| Readability and clarity  | 31.7% | "Would write this a slightly different way to make it readable"  |
+| Test quality             | 18.1% | "I cannot review this test because I cannot understand it"       |
+| Correctness, edge cases  | 13.6% | "What happens when this is null, empty, or zero?"                |
+| Code organization        | 9.7%  | "Is this an unrelated fix? Maybe extract it into a separate PR"  |
+| Naming and style         | 7.8%  | "Rename to be more descriptive"                                  |
+| Performance              | 7.0%  | "Better to add a field than allocate a vector every time"        |
+| API design               | 6.4%  | "Can this method move to the PlanNode itself?"                   |
+| Documentation            | 4.5%  | "Please document this member"                                    |
+| Error handling           | 3.8%  | "Just throw `VELOX_FAIL` or `VELOX_NYI` here"                    |
+| Memory safety            | 3.1%  | "Allocate this in `prepareRead()`; you should not need to here"  |
+
+The most repeated specific requests, by comment count: simplify logic with a
+concrete rewrite (329), cover null, empty, and boundary inputs in tests (287),
+remove unused code and includes (162), split unrelated changes into their own
+PR (125), extract duplicated code into one function (80), explain hard-coded
+test values (36), use a `VELOX_CHECK_*` comparison form (34), spell out
+abbreviated names (28), and put runtime data at the end of error messages (16).
+
 ## Component notes
 
 Facts about Velox's structure that decide whether a change is complete. Check

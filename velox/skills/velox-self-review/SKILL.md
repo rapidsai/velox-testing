@@ -32,10 +32,10 @@ local code only; to review someone else's PR, check out their branch.
 
 ## References
 
-| File                                   | Holds                                                                       | Read                                                                 |
-| -------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `references/velox-review-checklist.md` | Fixed list of recurring review findings                                     | In Step 4, item by item                                              |
-| `references/velox-review-kb.md`        | Sources, severity grading, why rules exist, component notes, judgment areas | Component notes in Step 3; the rest when grading or citing a finding |
+| File                                   | Holds                                                                                                 | Read                                                                                  |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `references/velox-review-checklist.md` | Fixed list of recurring review findings                                                               | In Step 4, item by item                                                               |
+| `references/velox-review-kb.md`        | Sources, severity grading, why rules exist, what reviewers flag most, component notes, judgment areas | Component notes in Step 3; reviewer themes in Step 4; the rest when grading or citing |
 
 ## Step 1: Read the standards
 
@@ -157,6 +157,10 @@ Work through `references/velox-review-checklist.md` against the changed lines:
 every general section plus the row for the change type. It catches the
 recurring misses that free exploration skips. Its findings add to the Step 3
 list and never replace one; most are 🟢. Do not re-report Step 3 findings.
+
+Then make one pass for what Velox reviewers flag most, per the KB's table of
+the same name: readability, test quality, and organization. Offer a concrete
+rewrite rather than a vague concern.
 
 Before writing the output, verify every item on the list against the code,
 including any claim that something is correct or safe.
