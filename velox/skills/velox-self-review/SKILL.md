@@ -1,112 +1,48 @@
 ---
 name: velox-self-review
-description: Review your own local Velox changes before you push or request review — the current branch against upstream main, only staged changes, or specific files — for memory safety, lifetimes, correctness, concurrency, and Velox idiom violations that CI cannot catch. Use when asked to self-review, pre-review, or check local or uncommitted changes in a Velox checkout. Add "deep review" or --deep for a second, bugs-and-architecture-focused pass.
+description: Use this skill to self-review your local Velox changes before pushing them and requesting review.
 ---
 
 # Velox Self-Review
 
-Reviews local Velox changes before they are pushed, for what CI cannot catch:
-memory safety, lifetimes, correctness, concurrency, and Velox idioms. It reviews
-local code only; to review someone else's PR, check out their branch.
-
-## Usage
-
-| Invocation                         | Reviews                                                               |
-| ---------------------------------- | --------------------------------------------------------------------- |
-| `/velox-self-review`               | Everything not yet upstream: branch commits + uncommitted + new files |
-| `/velox-self-review --staged`      | Only what is staged                                                   |
-| `/velox-self-review --uncommitted` | Only uncommitted work, ignoring commits already on the branch         |
-| `/velox-self-review <path>...`     | Any of the above, restricted to these files or directories            |
-| `/velox-self-review --base <ref>`  | Compare against `<ref>` instead of the discovered upstream `main`     |
-| `/velox-self-review --deep`        | Adds the second-opinion pass (also "deep review")                     |
-
-## Ground rules
-
-- Read-only until the author asks for fixes: no file edits and no git writes
-  (`fetch`, `checkout`, `stash`, `reset`, `add`, `commit`, `rebase`). When one is
-  needed, such as for a stale base ref, give the author the command.
-- Never commit or push, even after applying fixes.
-- The checkout's `CODING_STYLE.md`, `.claude/CLAUDE.md`, and `CONTRIBUTING.md`
-  are the rules. The bundled references are a snapshot; where they disagree,
-  follow the checkout and cite it.
+Don't edit files or run git writes such as `fetch`, `checkout`, or `commit`;
+the author applies fixes.
 
 ## References
 
-| File                                   | Holds                                                                                                 | Read                                                                                  |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `references/velox-review-checklist.md` | Fixed list of recurring review findings                                                               | In Step 4, item by item                                                               |
-| `references/velox-review-kb.md`        | Sources, severity grading, why rules exist, what reviewers flag most, component notes, judgment areas | Component notes in Step 3; reviewer themes in Step 4; the rest when grading or citing |
+| File                                                      | Use                                                                        |
+| --------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `CODING_STYLE.md`, `.claude/CLAUDE.md`, `CONTRIBUTING.md` | Velox's rules, in the checkout under review; they win over the files below |
+| `.claude/skills/pr-review/SKILL.md`                       | Velox's review priorities, when present                                    |
+| `references/velox-review-checklist.md`                    | Recurring Velox review findings, for Step 3                                |
+| `references/velox-review-kb.md`                           | Severity, why rules exist, what reviewers flag most, component notes       |
 
-## Step 1: Read the standards
+## Step 1: Collect the change set
 
-From the checkout under review, read `CODING_STYLE.md` and `.claude/CLAUDE.md`,
-and `.claude/skills/pr-review/SKILL.md` when present: this skill applies
-Velox's own review priorities to local changes.
+Review what the user asks for. By default, that is everything not yet
+upstream: branch commits, uncommitted changes, and new untracked source files.
+Narrow it when the user names staged or uncommitted changes, or paths.
 
-## Step 2: Collect the change set
+Diff against the merge base with upstream `main`, not `main`'s tip; find
+upstream by the remote whose URL is `velox-foundation/velox` or
+`facebookincubator/velox`, since remote names vary. Commits that landed on
+`main` after the merge base are not part of the change, and code they added is
+not something this change removes.
+Include new untracked `.cpp`, `.h`, `.cu`, `.py`, `.cmake`, and `CMakeLists.txt`
+files, not editor caches or logs.
 
-Confirm this is a Velox checkout by its files, not its remote name; stop if not:
+The commit subjects stand in for a PR description; treat their claims as
+things to verify. Commits by other authors are normal on a shared branch:
+review them, and do not stop. If the range looks like upstream history, such
+as many unrelated authors, say the base ref may be stale and give the fetch
+command.
 
-```bash
-ROOT=$(git rev-parse --show-toplevel) || { echo "not a git repository"; exit 1; }
-[ -d "$ROOT/velox" ] && [ -f "$ROOT/CODING_STYLE.md" ] || echo "not a Velox checkout"
-```
-
-Find upstream `main` by its URL, `velox-foundation/velox` or the older
-`facebookincubator/velox` (SSH or HTTPS), since remotes may be named anything.
-Honour `--base <ref>`.
-
-```bash
-BASE_REF=""
-for remote in $(git remote); do
-  url=$(git remote get-url "$remote"); url=${url%/}; url=${url%.git}
-  case "$url" in
-    *[:/]velox-foundation/velox | *[:/]facebookincubator/velox)
-      git rev-parse --verify -q "$remote/main" >/dev/null && { BASE_REF="$remote/main"; break; } ;;
-  esac
-done
-for fallback in origin/main main; do
-  [ -n "$BASE_REF" ] && break
-  git rev-parse --verify -q "$fallback" >/dev/null && BASE_REF="$fallback"
-done
-MERGE_BASE=$(git merge-base HEAD "$BASE_REF")
-```
-
-| Mode            | Tracked changes          | New untracked files |
-| --------------- | ------------------------ | ------------------- |
-| default         | `git diff "$MERGE_BASE"` | `new_source_files`  |
-| `--uncommitted` | `git diff HEAD`          | `new_source_files`  |
-| `--staged`      | `git diff --cached`      | none                |
-
-Untracked new sources are part of the change, but most untracked files (such as
-clangd's `.cache/`, logs, notes) are not. Keep only these:
-
-```bash
-new_source_files() {
-  git ls-files --others --exclude-standard \
-    | grep -vE '(^|/)\.' \
-    | grep -E '\.(cpp|cc|h|hpp|cu|cuh|py|cmake)$|(^|/)CMakeLists\.txt$|^velox/docs/.*\.rst$'
-}
-```
-
-List in the Summary any untracked files that look related but were filtered
-out. Append `-- <path>...` when paths were given. Stop if the change set is
-empty.
-
-Run `git log --format='%h %ae %s' "$MERGE_BASE"..HEAD`. The commit subjects
-stand in for a PR title and description; treat their claims as things to
-verify. Commits by other authors are normal on a shared branch or a checked-out
-PR: review them, and do not stop. If the range looks like upstream history
-instead, such as many unrelated authors, say in the Summary that the base ref
-may be stale and give the fetch or `--base` command.
-
-## Step 3: Explore freely
+## Step 2: Explore freely
 
 Review the way an experienced Velox reviewer would, following whatever looks
 wrong. Keep a running list of every potential problem as you go, however small
 or uncertain, and rank only at the end. There is no cap on findings: a
-correctness bug left out costs more than one extra 🟡. Rank correctness and
-safety first, then readability, tests, and organization.
+correctness bug left out costs more than one extra suggestion.
 
 - Read every new and modified file in full. Above 1500 lines, read at least the
   class declaration, constructor, destructor, every changed method, and context
@@ -151,66 +87,41 @@ Then ask of the change:
 - Do the new tests run in CI, given `DEBUG_ONLY_TEST_F`, labels, build flags,
   and the CI configs?
 
-## Step 4: Finish with the checklist
+## Step 3: Finish with the checklist
 
 Work through `references/velox-review-checklist.md` against the changed lines:
-every general section plus the row for the change type. It catches the
-recurring misses that free exploration skips. Its findings add to the Step 3
-list and never replace one; most are 🟢. Do not re-report Step 3 findings.
+every general section plus the row for the change type. Its findings add to the
+Step 2 list and never replace one. Then make one pass for what Velox reviewers
+flag most, per the KB's table of the same name: readability, test quality, and
+organization. Offer a concrete rewrite rather than a vague concern.
 
-Then make one pass for what Velox reviewers flag most, per the KB's table of
-the same name: readability, test quality, and organization. Offer a concrete
-rewrite rather than a vague concern.
+Before writing the output, verify every item on the list against the code, and
+drop or downgrade what does not hold. A false finding costs the author more
+time than a missed nit.
 
-Before writing the output, verify every item on the list against the code,
-including any claim that something is correct or safe.
+- Check the code at the merge base. A problem that already exists there is
+  pre-existing: leave it out, or report it as 🟢 and say so.
+- Check that each example input actually reaches the code it describes, and
+  that each suggested fix keeps what the code handles today.
+- Report only problems. Don't add statements that code is correct, safe, or
+  complete; if something that matters could not be checked, say what.
 
 ## Output
-
-Use this format so reviews read the same across authors:
 
 ```text
 ### Summary
 <1-2 sentences: what the change does; ready to push, or fix first.>
 
 ### Critical Issues (🔴)
-- **F1** [file:line] Issue. Why it matters. Checked: <what you read>. Fix.
+- **F1** [file:line] Issue. Why it matters. Fix.
 
 ### Suggestions (🟡)
 - **F2** [file:line] Issue. Why it matters. Fix.
 
 ### Nitpicks (🟢)
 - **F3** [file:line] Issue.
-
-### Positive Observations
-<Optional, 1-2 sentences, only on what you verified.>
 ```
 
-Grade by impact, per the KB's severity table: 🔴 is for correctness, safety,
-data loss, or crashes only, never for style. Before rating anything 🔴, confirm
-it against the full declaration or definition, such as the whole CMake helper
-including its aliases, and say what you checked.
-
-Number findings F1 to Fn across sections. Cite exact lines, report each issue
-once, and skip what CI catches. Report a small issue as 🟢 rather than dropping
-it on an unverified assumption. Where the docs are silent, ask rather than
-assert. With no findings, say so; do not pad.
-
-## After the review
-
-Offer to apply fixes by ID ("Fix F1 and F3?"). Apply only the chosen ones,
-re-reading each region first, then summarize the changes per ID. The author
-commits.
-
-## Deep mode
-
-Triggered by `--deep`, "deep review", or "second opinion". After the standard
-review, launch a read-only subagent with the current model, without checking
-model availability. Give it the change set, both references, and the standard
-findings. It reports only new 🔴 or 🟡 findings on logic bugs, invariants,
-lifetimes and ownership, state machines, concurrency, exception safety, and
-architecture (layering, coupling, API boundaries); no style nits. If no subagent
-is available, run that pass yourself.
-
-Merge the results: drop duplicates, keep the higher severity, continue the ID
-sequence, and tag the new findings `(deep)`.
+🔴 is for correctness, safety, data loss, or crashes only, never style. Before
+rating anything 🔴, confirm it against the full declaration and say what you
+checked. Where the docs are silent, ask rather than assert.

@@ -1,21 +1,15 @@
 # Velox Review Checklist
 
-The final pass of `velox-self-review`, built from recurring Velox review
-comments. Check the changed lines against every general section, then the row
-for the change type. 🔴 marks items that usually break correctness or safety;
-the rest are 🟡 or 🟢 and never block. Grade each finding by its actual impact;
-for severity, a rule's source, or its rationale, see `velox-review-kb.md`.
-
 ## Correctness and safety
 
-- 🔴 Test expectations are not updated to match buggy output.
-- 🔴 Ownership and lifetimes are clear: nothing can dangle or race. Temporaries
+- Test expectations are not updated to match buggy output.
+- Ownership and lifetimes are clear: nothing can dangle or race. Temporaries
   outlive the async or stream work that uses them. New state and resources are
   released on every path, including close, cancel, and in-flight teardown.
-- 🔴 No new member shadows a base-class member.
-- 🔴 An operator's `getOutput()` returns a member with `std::move()`.
+- No new member shadows a base-class member.
+- An operator's `getOutput()` returns a member with `std::move()`.
 - GPU and cuDF calls pass the intended `stream` and `mr`, checked against the
-  declaration; 🔴 only when the slip races or frees memory still in use.
+  declaration.
 - Wire and file formats stay readable by older builds, or the break is stated;
   data from older writers and builds is still read correctly.
 - No silent workaround of an infrastructure, CI, or upstream bug.
@@ -54,7 +48,6 @@ for severity, a rule's source, or its rationale, see `velox-review-kb.md`.
   casing per the KB naming table.
 - `size_t size{0}`, `10'000`, trailing commas in multi-line lists, smallest
   scope.
-- `///` only for public API in headers; `//` everywhere else.
 - Every class, non-trivial method, and member is documented, once, in the
   header. Comments start with an active verb, are full sentences, explain why,
   and do not restate the name.
@@ -85,12 +78,12 @@ for severity, a rule's source, or its rationale, see `velox-review-kb.md`.
 
 ## By change type
 
-| Change         | Also check                                                                                                                                                      |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Bug fix        | Root cause fixed, not the symptom; causation verified, not inferred from commit messages; related edge cases tested.                                           |
-| Performance    | Representative workload; gain justifies the complexity; no new hot-path copies or allocations; adaptive behavior over a new config knob; no regressions elsewhere. |
-| New public API | `///` docs on every public item; no leaked internals or testing-only seams.                                                                                     |
-| Refactor       | Existing tests unchanged, or changes justified; no behavior change.                                                                                             |
-| New function   | 🔴 Semantics match the reference engine's linked docs (Spark: 3.5, ANSI off); type dispatch covers exactly the registered signatures; corner-case tests; expression fuzzer run where mainline has one (not yet for cuDF); `.rst` entry under `velox/docs/functions/`, in alphabetical order. |
-| Tests only     | Tests verify semantics, not the current implementation; fast, isolated, repeatable.                                                                             |
-| Docs only      | Matches current code; examples correct; claims backed by evidence.                                                                                              |
+| Change         | Also check                                                                                                                                                                                                                                                                                |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bug fix        | Root cause fixed, not the symptom; causation verified, not inferred from commit messages; related edge cases tested.                                                                                                                                                                      |
+| Performance    | Representative workload; gain justifies the complexity; no new hot-path copies or allocations; adaptive behavior over a new config knob; no regressions elsewhere.                                                                                                                        |
+| New public API | `///` docs on every public item; no leaked internals or testing-only seams.                                                                                                                                                                                                               |
+| Refactor       | Existing tests unchanged, or changes justified; no behavior change.                                                                                                                                                                                                                       |
+| New function   | Semantics match the reference engine's linked docs (Spark: 3.5, ANSI off); type dispatch covers exactly the registered signatures; corner-case tests; expression fuzzer run where mainline has one (not yet for cuDF); `.rst` entry under `velox/docs/functions/`, in alphabetical order. |
+| Tests only     | Tests verify semantics, not the current implementation; fast, isolated, repeatable.                                                                                                                                                                                                       |
+| Docs only      | Matches current code; examples correct; claims backed by evidence.                                                                                                                                                                                                                        |

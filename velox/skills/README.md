@@ -33,35 +33,24 @@ skill everywhere. With `--copy`, re-run the installer after pulling.
 
 ## `velox-self-review`
 
-Run it inside your Velox checkout:
+Run `/velox-self-review` inside your Velox checkout, and say what to review if
+it is not everything on the branch: *"review my staged changes"*, *"self-review
+velox/exec/"*.
 
-```text
-/velox-self-review                  everything not yet upstream on this branch
-/velox-self-review --staged         only what you have staged
-/velox-self-review --uncommitted    only uncommitted work
-/velox-self-review velox/exec/      restrict to paths
-/velox-self-review --deep           add a second pass for bugs and architecture
-```
+By default it reviews everything not yet upstream: branch commits, uncommitted
+changes, and new untracked source files, diffed against the merge base with
+upstream `main` (the remote whose URL is `velox-foundation/velox` or the older
+`facebookincubator/velox`, whatever you named it). It first explores freely,
+reading whole files, base classes, and sibling components rather than only the
+diff, then finishes with a fixed checklist of findings that recur in Velox
+reviews. Findings come in one fixed format, numbered and graded 🔴/🟡/🟢.
 
-Or ask in plain words: *"review my changes before I push"*, *"deep review
-HashBuild.cpp"*.
-
-It compares your branch against upstream `main` — the remote whose URL is
-`velox-foundation/velox` or the older `facebookincubator/velox`, whatever you
-named it — and reviews committed, uncommitted, and new untracked files
-together. It first explores freely, reading whole files, base classes, and
-sibling components rather than only the diff. It then finishes with a fixed
-checklist of findings that recur in Velox reviews. Findings come in one fixed
-format, numbered and graded 🔴/🟡/🟢, and at the end it offers to apply the
-ones you pick.
-
-**It is read-only until you ask for fixes.** It does not run `git fetch` or any
-other git write, and it never commits or pushes. If your upstream ref is stale
-enough that someone else's commits would be reviewed as yours, it tells you to
-fetch rather than doing it.
+**It is read-only.** It does not edit files or run git writes such as
+`git fetch` or `git commit`; ask for fixes in a follow-up message. If your
+upstream ref looks stale, it gives you the fetch command rather than running it.
 
 The rules come from Velox's own `CODING_STYLE.md`, `CONTRIBUTING.md`, and
-`.claude/CLAUDE.md`, which the skill reads from your checkout and follows over
+`.claude/CLAUDE.md`, which the skill consults from your checkout and follows over
 its bundled references. [`SKILL.md`](velox-self-review/SKILL.md) holds the
 workflow,
 [`velox-review-checklist.md`](velox-self-review/references/velox-review-checklist.md)

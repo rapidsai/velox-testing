@@ -113,7 +113,7 @@ abbreviated names (28), and put runtime data at the end of error messages (16).
 ## Component notes
 
 Facts about Velox's structure that decide whether a change is complete. Check
-the ones that touch the change during Step 3.
+the ones that touch the change during Step 2.
 
 - **Scan filters have more than one source.** A `ScanSpec` filter comes from
   the query or from a dynamic filter that a join pushes into the scan
