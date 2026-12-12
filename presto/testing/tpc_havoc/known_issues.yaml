@@ -1,0 +1,130 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Expected TPC-Havoc failures. run_tpc_havoc.py exits non-zero only for failures
+# that are NOT matched by an entry here (unless --fail-on-any is given).
+#
+# Entry fields:
+#   query:          query id or fnmatch glob (or a list), e.g. Q13_V4, "Q13_*", "Q*_V9"
+#   check:          execution | base | duckdb | reference | any   (default: any)
+#                     execution = query errored / timed out
+#                     base      = variant result differs from its base TPC-H query
+#                     duckdb    = result differs from DuckDB on the same data
+#                     reference = result differs from the --reference-dir run
+#   engines:        optional list of engine labels (--engine) or fnmatch globs, e.g. [gpu],
+#                   [cpu, gpu], ["gpu*"] (gpu and gpu-no-fallback) or [gpu-no-fallback]
+#                   (GPU worker started with --no-cpu-fallback only)
+#   scale_factors:  optional list of scale factors, e.g. [10, 100]
+#   match:          optional regex matched (case-insensitive) against the failure message
+#   reference_unavailable: true for a known reference limitation: the query runs, but its
+#                   DuckDB (check: duckdb) or --reference-dir (check: reference) result
+#                   cannot be computed or loaded. Such a query is otherwise incomplete and
+#                   fails the run; only these entries cover it, and they cover nothing else.
+#                   match is then tried against e.g. "DuckDB reference error: ...".
+#   reason:         short description (shown in reports)
+#   issue:          optional link to a tracking issue
+#   repro:          optional minimal SQL that reproduces the failure (shown in the nightly summary)
+#
+# Example:
+#   - query: Q13_V4
+#     check: execution
+#     engines: [gpu]
+#     match: "NOT_SUPPORTED"
+#     reason: "cuDF: unsupported join type"
+#     issue: https://github.com/rapidsai/velox-testing/issues/NNN
+
+known_issues:
+  # Entries were observed at SF10 with presto bd6f59d and velox 971da6b (BenchBox v0.5.1)
+  # unless stated otherwise.
+
+  # Presto C++ caps the arrays a REDUCE lambda accepts at native_expression_max_array_size_in_reduce
+  # (100000 elements by default). BenchBox's Presto rewrite of Q1_V7 collects every lineitem row of
+  # a Q1 group into one array and reduces it, so it exceeds the cap at any scale factor >= 0.1 on
+  # the native CPU worker and on the GPU worker with CPU fallback (the reduce runs on the CPU).
+  # A simple (s, x) -> s + x lambda is rewritten to array_sum and is not capped; Q1_V7's is not.
+  - query: Q1_V7
+    check: execution
+    engines: [cpu, gpu]
+    match: "Reduce lambda function doesn't support arrays with more than \\d+ elements"
+    reason: "Presto C++: REDUCE input arrays are capped at 100000 elements (Q1_V7 reduces whole Q1 groups)"
+    repro: "SELECT REDUCE(ARRAY_AGG(o_orderkey), CAST(0 AS BIGINT), (s, x) -> CASE WHEN x IS NULL THEN s ELSE s + x END, s -> s) FROM orders"
+
+  # GPU (velox-cudf) failures with CPU fallback enabled. Pass on the CPU worker and DuckDB.
+  # velox-cudf evaluates EXTRACT(YEAR ...) to a cuDF INT16 column although the Presto
+  # type is BIGINT, so CASE/IF mixing it with any other BIGINT (literal, NULL, column)
+  # fails in cudf::copy_if_else.
+  - query: [Q8_V10, Q9_V10]
+    check: execution
+    engines: ["gpu*"]
+    match: "copy\\.cu.*Both inputs must be of the same type"
+    reason: "velox-cudf: EXTRACT(YEAR) yields INT16 instead of BIGINT; CASE branches mismatch in copy_if_else"
+    issue: https://github.com/facebookincubator/velox/issues/19585
+    repro: "SELECT CASE WHEN o_orderstatus = 'F' THEN EXTRACT(YEAR FROM o_orderdate) ELSE 0 END FROM orders"
+  # The CPU worker runs this plan within the 20 GB CI query memory limit; the GPU worker exceeds
+  # it after ~10 s. Needs investigation (CASE-heavy join/filter predicates).
+  - query: Q7_V10
+    check: execution
+    engines: ["gpu*"]
+    match: "EXCEEDED_GLOBAL_MEMORY_LIMIT"
+    reason: "velox-cudf: memory blow-up on CASE-heavy Q7 variant (CPU fine)"
+    issue: https://github.com/facebookincubator/velox/issues/19585
+
+  # GPU coverage gaps: plan operators velox-cudf cannot execute. With CPU fallback (engine
+  # gpu) these run on the CPU and pass; with cudf.allow_cpu_fallback=false (engine
+  # gpu-no-fallback, start_native_gpu_presto.sh --no-cpu-fallback) the query fails with
+  # "Replacement with cuDF operator failed"; the runner records the reason the worker
+  # logged as worker_reason.
+  - query: [Q1_V10, Q3_V10, Q4_V10, Q5_V10, Q6_V10, Q7_V10, Q8_V10, Q9_V10, Q10_V10, Q11_V10,
+            Q12_V10, Q13_V10, Q14_V10]
+    check: execution
+    engines: [gpu-no-fallback]
+    match: "Replacement with cuDF operator failed"
+    reason: "velox-cudf: multi-branch CASE (switch) expression not supported"
+    issue: https://github.com/facebookincubator/velox/issues/19586
+  - query: Q16_V7
+    check: execution
+    engines: [gpu-no-fallback]
+    match: "Replacement with cuDF operator failed"
+    reason: "velox-cudf: aggregation cannot be evaluated by cuDF"
+    issue: https://github.com/facebookincubator/velox/issues/19586
+  - query: [Q1_V8, Q17_V9]
+    check: execution
+    engines: [gpu-no-fallback]
+    match: "Replacement with cuDF operator failed"
+    reason: "velox-cudf: avg over DECIMAL(15,2) not supported"
+    issue: https://github.com/facebookincubator/velox/issues/19586
+  - query: [Q5_V4, Q14_V4]
+    check: execution
+    engines: [gpu-no-fallback]
+    match: "Replacement with cuDF operator failed"
+    reason: "velox-cudf: decimal constant expression (0.0000) not supported"
+    issue: https://github.com/facebookincubator/velox/issues/19586
+  - query: [Q16_V10, Q17_V10]
+    check: execution
+    engines: [gpu-no-fallback]
+    match: "Replacement with cuDF operator failed"
+    reason: "velox-cudf: element_at on a map literal not supported"
+    issue: https://github.com/facebookincubator/velox/issues/19586
+  # BenchBox's Presto rewrite of Q1_V7 uses REDUCE with a lambda, which cuDF cannot evaluate.
+  - query: Q1_V7
+    check: execution
+    engines: [gpu-no-fallback]
+    match: "Replacement with cuDF operator failed"
+    reason: "velox-cudf: reduce() with a lambda not supported"
+    repro: "SELECT REDUCE(ARRAY[n_nationkey], CAST(0 AS BIGINT), (s, x) -> CASE WHEN x IS NULL THEN s ELSE s + x END, s -> s) FROM nation"
+
+  # Engine semantics, not a bug: Presto returns AVG(DECIMAL(15,2)) as DECIMAL(15,2)
+  # rounded half up (4998.77 at SF100) while DuckDB returns DOUBLE (4998.7690...). Q22
+  # filters c_acctbal > that average, so a customer with c_acctbal = 4998.77 is counted by
+  # DuckDB but not by Presto (cntrycode 29: 91124 vs 91123). Base and all variants agree
+  # with each other on Presto; only the DuckDB check differs, and only at SF100. Observed with
+  # an earlier BenchBox commit; DuckDB 2.0 still returns AVG(DECIMAL) as DOUBLE.
+  # Alternative (not applied, so the difference stays documented here): make the DuckDB reference
+  # round like Presto, i.e. CAST(AVG(c_acctbal) AS DECIMAL(15, 2)) in the DuckDB SQL; with that cast
+  # DuckDB also returns 91123 and all 11 Q22 statements pass at SF100.
+  - query: "Q22*"
+    check: duckdb
+    scale_factors: [100]
+    # Only a single count off by exactly one; any other Q22 difference is still reported as new.
+    match: "Found 1 mismatch\\(es\\):\\s+Row \\d+, col 1: \\S+ vs \\S+ \\(diff=1\\.00e\\+00,"
+    reason: "Presto rounds AVG(DECIMAL) to the input scale; DuckDB uses DOUBLE (Q22 threshold differs)"

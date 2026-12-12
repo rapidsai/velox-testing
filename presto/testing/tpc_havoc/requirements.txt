@@ -1,0 +1,17 @@
+# TPC-Havoc runner dependencies (kept separate from presto/testing/requirements.txt
+# because BenchBox requires click>=8.3.3, which conflicts with the pin there).
+#
+# BenchBox is pinned to the v0.5.1 release (tag commit 91d357a1a2e4) so that nightly CPU
+# and GPU runs generate byte-identical SQL. It translates SQL with its own bundled SQLGlot
+# fork, so the sqlglot pin below only affects the runner's ORDER BY detection. To develop
+# against a local BenchBox checkout instead, run
+# presto/scripts/run_tpc_havoc.sh --benchbox-path ../BenchBox.
+benchbox @ https://files.pythonhosted.org/packages/89/8e/9f467f39fb67abf49e9055047253abf515004d88645aa14b6eb8ff0e3e86/benchbox-0.5.1-py3-none-any.whl#sha256=ffbe634357d7c1950578f3b806fee3fe20a212acabcb19f56875ca780ab1c77b
+sqlglot==30.21.0
+# The DuckDB version BenchBox v0.5.1 locks and tests its TPC-Havoc DuckDB SQL with.
+duckdb==2.0.0
+numpy>=1.24.0
+pandas==3.0.0
+presto-python-client==0.8.4
+pyarrow==23.0.0
+pyyaml>=6.0
