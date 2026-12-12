@@ -82,6 +82,7 @@ jobs:
           filters: |
             benchmark_data_tools:
               - "benchmark_data_tools/**"
+              - "common/testing/integration_tests/data/tpch/**"
               - "presto/testing/common/schemas/**"
             benchmark_harness:
               - "common/testing/**"
