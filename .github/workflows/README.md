@@ -16,6 +16,10 @@ This directory contains GitHub Actions workflows for automated testing, benchmar
 | `presto-nightly.yml` | Nightly Presto builds + tests (upstream, pinned) | Schedule (5am UTC) + manual dispatch |
 | `velox.yml` | Velox CI image build + test + benchmark pipeline | Called by nightly; also supports `workflow_dispatch` |
 | `presto.yml` | Presto CI image build + test pipeline | Called by nightly; also supports `workflow_dispatch` |
+| `bolt-nightly.yml` | Nightly Bolt cuDF build + GPU unit tests | Schedule (5am UTC) + manual dispatch |
+| `bolt.yml` | Bolt cuDF image build + GPU test pipeline (amd64, CUDA 12.9) | Called by nightly; also supports `workflow_dispatch` |
+| `bolt-nightly.yml` | Nightly Bolt cuDF build + GPU unit tests | Schedule (5am UTC) + manual dispatch |
+| `bolt.yml` | Bolt cuDF image build + GPU test pipeline (amd64, CUDA 12.9) | Called by nightly; also supports `workflow_dispatch` |
 | `actions/resolve-commits/` | Composite action to resolve Velox/Presto commit SHAs | Used by CI image workflows |
 | `actions/resolve-run-id-suffix/` | Composite action to resolve final image tag suffixes | Used by test/benchmark workflows |
 | `velox-build.yml` | Reusable workflow for Velox CI image builds + merge | Builds deps + build images, creates multi-arch manifests |
@@ -103,6 +107,8 @@ Multi-arch (amd64/arm64) Docker images for Velox and Presto are built and publis
 
 - **`velox-nightly.yml`** — Nightly schedule (5am UTC). Calls `velox.yml` for the upstream variant.
 - **`presto-nightly.yml`** — Nightly schedule (5am UTC). Calls `presto.yml` for upstream and pinned variants.
+- **`bolt-nightly.yml`** — Nightly schedule (5am UTC). Calls `bolt.yml` for Bolt with its cuDF backend.
+- **`bolt-nightly.yml`** — Nightly schedule (5am UTC). Calls `bolt.yml` for Bolt with its cuDF backend.
 - **`velox.yml`** / **`presto.yml`** — Reusable pipelines that resolve commits, build images, run tests, and (for Velox) run benchmarks. Also support `workflow_dispatch` for manual runs.
 
   | Variant | Velox | Presto |
@@ -139,6 +145,22 @@ The pipeline is split into focused reusable workflows:
 
 `velox-test.yml`, `velox-benchmark.yml`, and `presto-test.yml` all support `workflow_dispatch` for standalone runs. Dispatch inputs use the same commit/date/build-variant components as reusable workflow calls, plus an optional `run_id` that is required when testing images from manual builds (`build_variant: manual`).
 
+The Bolt pipeline (`bolt.yml`) builds [Bolt](https://github.com/bytedance/bolt) with its cuDF backend (Conan option `enable_cudf`) in one amd64 CUDA 12.9 image and runs Bolt's GPU unit tests on L4, A100 and H100 runners:
+
+```
+resolve-commit ──► bolt-build ──► test-bolt-gpu
+```
+
+Bolt's recipe requires `cudf/25.06`, which is not on Conan Center; `bolt/conan/cudf` provides it by repackaging the prebuilt RAPIDS libcudf 25.06 wheels. `bolt/scripts/build_bolt.sh` and `bolt/scripts/test_bolt.sh` do the build and the test run, and work outside CI with `bolt/docker/bolt_cudf_build.dockerfile`.
+
+The Bolt pipeline (`bolt.yml`) builds [Bolt](https://github.com/bytedance/bolt) with its cuDF backend (Conan option `enable_cudf`) in one amd64 CUDA 12.9 image and runs Bolt's GPU unit tests on L4, A100 and H100 runners:
+
+```
+resolve-commit ──► bolt-build ──► test-bolt-gpu
+```
+
+Bolt's recipe requires `cudf/25.06`, which is not on Conan Center; `bolt/conan/cudf` provides it by repackaging the prebuilt RAPIDS libcudf 25.06 wheels. `bolt/scripts/build_bolt.sh` and `bolt/scripts/test_bolt.sh` do the build and the test run, and work outside CI with `bolt/docker/bolt_cudf_build.dockerfile`.
+
 ### Image Tags
 
 Images are tagged with commit SHAs, CUDA version, and build date:
@@ -150,6 +172,8 @@ Images are tagged with commit SHAs, CUDA version, and build date:
 - **Presto build (GPU):** `presto-${PRESTO_SHA}-velox-${VELOX_SHA}-gpu-cuda${CUDA_VERSION}-${DATE}`
 - **Presto build (CPU):** `presto-${PRESTO_SHA}-velox-${VELOX_SHA}-cpu-${DATE}`
 - **Presto coordinator:** `presto-coordinator-${PRESTO_SHA}-${DATE}`
+- **Bolt cuDF build:** `bolt-cudf-${BOLT_SHA}-gpu-cuda12.9-${DATE}-${GITHUB_RUN_ID}-amd64`
+- **Bolt cuDF build:** `bolt-cudf-${BOLT_SHA}-gpu-cuda12.9-${DATE}-${GITHUB_RUN_ID}-amd64`
 
 Manual build runs append the build variant and GitHub run ID to final image tags, for example `velox-${VELOX_SHA}-gpu-cuda${CUDA_VERSION}-${DATE}-${BUILD_VARIANT}-${GITHUB_RUN_ID}`. Scheduled nightly final tags keep the date-only names above and update stable `latest` tags for the canonical variants. Intermediate arch-specific tags include the same build variant and GitHub run ID before the architecture suffix, for example `velox-${VELOX_SHA}-gpu-cuda${CUDA_VERSION}-${DATE}-${BUILD_VARIANT}-${GITHUB_RUN_ID}-${ARCH}`, so overlapping builds cannot delete each other's merge inputs.
 
@@ -228,6 +252,14 @@ velox-nightly.yml ──► velox.yml ──► velox-build.yml ─────�
 
 velox-test.yml (workflow_dispatch) ──► [test images by SHA/date/variant]
 velox-benchmark.yml (workflow_dispatch) ──► [benchmark images by SHA/date/variant]
+
+CI IMAGES (BOLT)
+────────────────
+bolt-nightly.yml ──► bolt.yml ──► [bolt-build ──► test-bolt-gpu]
+
+CI IMAGES (BOLT)
+────────────────
+bolt-nightly.yml ──► bolt.yml ──► [bolt-build ──► test-bolt-gpu]
 
 CI IMAGES (PRESTO)
 ──────────────────
