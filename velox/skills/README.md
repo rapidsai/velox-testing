@@ -55,5 +55,3 @@ its bundled references. [`SKILL.md`](velox-self-review/SKILL.md) holds the
 workflow and
 [`velox-review-checklist.md`](velox-self-review/references/velox-review-checklist.md)
 is the final-pass checklist.
-[`docs/velox-review-kb.md`](docs/velox-review-kb.md) is a maintainers' reference
-for where the rules come from and why; the skill does not load it.
