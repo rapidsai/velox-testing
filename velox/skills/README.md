@@ -52,8 +52,8 @@ upstream ref looks stale, it gives you the fetch command rather than running it.
 The rules come from Velox's own `CODING_STYLE.md`, `CONTRIBUTING.md`, and
 `.claude/CLAUDE.md`, which the skill consults from your checkout and follows over
 its bundled references. [`SKILL.md`](velox-self-review/SKILL.md) holds the
-workflow,
+workflow and
 [`velox-review-checklist.md`](velox-self-review/references/velox-review-checklist.md)
-is the final-pass checklist, and
-[`velox-review-kb.md`](velox-self-review/references/velox-review-kb.md) holds
-sources, severity grading, and the reasons behind rules, consulted as needed.
+is the final-pass checklist.
+[`docs/velox-review-kb.md`](docs/velox-review-kb.md) is a maintainers' reference
+for where the rules come from and why; the skill does not load it.

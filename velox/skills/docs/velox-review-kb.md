@@ -1,8 +1,9 @@
 # Velox Review Knowledge Base
 
-Background for `velox-self-review`, consulted as needed rather than read front
-to back. The checklist says what to check; this file says where each rule comes
-from, how to grade a finding, and why the less obvious rules exist.
+Background for maintainers of `velox-self-review`; the skill does not load this
+file. It records where each rule comes from, how findings are graded, and why
+the less obvious rules exist. The parts the agent needs are inlined in the
+skill's `SKILL.md` and checklist; keep them in sync when this file changes.
 
 ## Sources and precedence
 

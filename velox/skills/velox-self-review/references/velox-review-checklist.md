@@ -45,7 +45,9 @@
 ## Names, variables, comments
 
 - Full names (`value`, `index`, not `val`, `idx`); `numRows`, not `rowCount`;
-  casing per the KB naming table.
+  casing: `PascalCase` types and files, `camelCase` functions and variables,
+  `camelCase_` private members, `kPascalCase` constants, `UPPER_SNAKE_CASE`
+  macros.
 - `size_t size{0}`, `10'000`, trailing commas in multi-line lists, smallest
   scope.
 - Every class, non-trivial method, and member is documented, once, in the
@@ -74,7 +76,8 @@
 - Performance claims come with before-and-after benchmarks.
 - Over ~400 changed lines, expect a request to split.
 - Specialized components: name the maintainers to ask for review.
-- PR title follows the KB's PR conventions.
+- PR title is `<type>[(scope)]: <description>`, with type `feat`, `fix`, `perf`,
+  `build`, `test`, `docs`, `refactor`, or `misc`.
 
 ## By change type
 

@@ -15,7 +15,6 @@ the author applies fixes.
 | `CODING_STYLE.md`, `.claude/CLAUDE.md`, `CONTRIBUTING.md` | Velox's rules, in the checkout under review; they win over the files below |
 | `.claude/skills/pr-review/SKILL.md`                       | Velox's review priorities, when present                                    |
 | `references/velox-review-checklist.md`                    | Recurring Velox review findings, for Step 3                                |
-| `references/velox-review-kb.md`                           | Severity, why rules exist, what reviewers flag most, component notes       |
 
 ## Step 1: Collect the change set
 
@@ -57,11 +56,14 @@ correctness bug left out costs more than one extra suggestion.
 - Trace boundaries (null, empty, max, first and last iteration), failure modes,
   concurrency, and the lifetime of every temporary across async or stream work.
 - Use `git log` and `git blame` to recover intent.
-- Check the KB's component notes that touch the change.
 - Classify the change type: bug fix, performance, new API, refactor, new
   function, tests only, or docs only. Mixed types are a finding in themselves.
 
-Then ask of the change:
+Then ask of the change, keeping in mind how Velox fits together: a scan filter
+can come from the query or from a join's dynamic filter; statistics prune both
+whole splits (`testFilters`) and row groups (`filterRowGroups`);
+`velox/dwio/common` and `velox/connectors/common` are format-neutral; and files
+from old writers and workers of other versions must still be read correctly.
 
 - What happens to each new message, state, or resource across its whole
   lifecycle, including while in flight during close, cancel, or teardown, after
@@ -92,7 +94,7 @@ Then ask of the change:
 Work through `references/velox-review-checklist.md` against the changed lines:
 every general section plus the row for the change type. Its findings add to the
 Step 2 list and never replace one. Then make one pass for what Velox reviewers
-flag most, per the KB's table of the same name: readability, test quality, and
+flag most in mined review comments: readability, test quality, and
 organization. Offer a concrete rewrite rather than a vague concern.
 
 Before writing the output, verify every item on the list against the code, and
@@ -122,6 +124,8 @@ time than a missed nit.
 - **F3** [file:line] Issue.
 ```
 
-🔴 is for correctness, safety, data loss, or crashes only, never style. Before
-rating anything 🔴, confirm it against the full declaration and say what you
-checked. Where the docs are silent, ask rather than assert.
+🔴 is for wrong results, memory safety, races, data loss, crashes, or hangs,
+never style; 🟡 for design, tests, performance, and written rules that matter;
+🟢 for style, naming, comments, and slips with negligible impact. Before rating
+anything 🔴, confirm it against the full declaration and say what you checked.
+Where the docs are silent, ask rather than assert.
