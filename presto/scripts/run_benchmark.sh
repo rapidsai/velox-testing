@@ -26,11 +26,10 @@ OPTIONS:
     -b, --benchmark-type    Type of benchmark to run. Only "tpch", "tpcds" and "custom" are currently supported.
                             "custom" runs the queries of the --queries-file JSON object ({"<query id>": "<sql>", ...})
                             in file order. Its results are not validated.
-    -q, --queries           Set of benchmark queries to run. This should be a comma separate list of query numbers.
+    -q, --queries           Comma-separated query IDs to run (e.g. "1,14b,23a" for TPC-DS).
                             By default, all benchmark queries are run.
-                            For the "custom" benchmark type, this is a comma separated list of query IDs instead.
     --queries-file          Path to a custom JSON file containing query definitions. When specified, queries are loaded
-                            from this file instead of the default queries_best.json.
+                            from this file instead of the default queries.json.
                             Required for the "custom" benchmark type.
     -H, --hostname          Hostname of the Presto coordinator.
     --port                  Port number of the Presto coordinator.

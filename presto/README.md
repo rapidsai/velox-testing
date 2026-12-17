@@ -107,7 +107,7 @@ pytest tpch_test.py
 4. Run a benchmark. Add `--run-as-ctas-queries` to keep distributed result
    transfer out of the measured query. Workers first write beneath
    `PRESTO_CTAS_SCRATCH_DIR`; after timing, the script combines each result into
-   the same `query_results/qN.parquet` layout used by the default mode:
+   the same `query_results/<lower-case query ID>.parquet` layout used by the default mode:
 
    ```bash
    ./run_benchmark.sh -b tpch -s bench_sf100 --run-as-ctas-queries
@@ -119,6 +119,14 @@ pytest tpch_test.py
    ./run_benchmark.sh --benchmark-type tpch --schema-name <your_schema>
    ```
    > **Note:** The `--schema-name` flag is required to specify your target DB schema for the benchmark.
+
+### TPC-DS query IDs
+
+A full `tpcds` run executes 103 statements from the 99 base templates. Existing numeric selections and result names are unchanged. The companion statements are `Q14B`, `Q23A`, `Q24B`, and `Q39B`. Use `-q '14,14b,23a,23,24,24b,39,39b'` to run just the paired templates; bare numbers still select only the original statement.
+
+The companion queries use fixed substitutions from the [generated TPC-DS queries in Flink](https://github.com/apache/flink/tree/20c983c26262057c4d59bd591aed89969a8ff525/flink-end-to-end-tests/flink-tpcds-test/tpcds-tool/query) that match the existing catalog (including December 11 for `Q14B` and `saddle` paired with `peach` for Q24). `Q23` follows [DuckDB v2.0.1](https://github.com/duckdb/duckdb/blob/v2.0.1/extension/tpcds/dsdgen/queries/23.sql): `IN` tests whether an item is frequent without counting a sale once per matching date.
+
+Regenerate `q23.parquet` and add references for the four companion queries before validating a full run with precomputed results. The fixed-parameter catalog is not an official TPC-DS benchmark run.
 
 ### Custom Query Sets
 

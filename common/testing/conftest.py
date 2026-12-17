@@ -5,53 +5,22 @@ import json
 import re
 from collections import Counter
 
+from common.testing.query_ids import select_query_ids
+from common.testing.test_utils import get_queries
+
 
 def pytest_generate_tests(metafunc):
-    TPCH_FIXTURE_NAME = "tpch_query_id"
-    if TPCH_FIXTURE_NAME in metafunc.fixturenames:
-        TPCH_NUM_QUERIES = 22
-        _set_query_id_param(metafunc, TPCH_FIXTURE_NAME, TPCH_NUM_QUERIES, [])
-
-    TPCDS_FIXTURE_NAME = "tpcds_query_id"
-    if TPCDS_FIXTURE_NAME in metafunc.fixturenames:
-        TPCDS_NUM_QUERIES = 99
-        TPCDS_DISABLED_QUERIES = [
-            # All queries now pass with SQL fixes
-        ]
-        _set_query_id_param(metafunc, TPCDS_FIXTURE_NAME, TPCDS_NUM_QUERIES, TPCDS_DISABLED_QUERIES)
+    for benchmark_type in ("tpch", "tpcds"):
+        fixture_name = f"{benchmark_type}_query_id"
+        if fixture_name in metafunc.fixturenames:
+            selection = metafunc.config.getoption("--queries")
+            metafunc.parametrize(fixture_name, select_query_ids(get_queries(benchmark_type), selection))
 
     CUSTOM_FIXTURE_NAME = "custom_query_id"
     if CUSTOM_FIXTURE_NAME in metafunc.fixturenames:
         queries_file = metafunc.config.getoption("--queries-file")
         queries = metafunc.config.getoption("--queries")
         metafunc.parametrize(CUSTOM_FIXTURE_NAME, _get_custom_query_ids(queries_file, queries))
-
-
-def _set_query_id_param(metafunc, param_name, num_queries, disabled_queries):
-    queries = metafunc.config.getoption("--queries")
-    metafunc.parametrize(param_name, _get_query_ids(num_queries, queries, disabled_queries))
-
-
-def _get_query_ids(num_queries, selected_query_ids, disabled_queries):
-    query_ids = _parse_selected_query_ids(selected_query_ids, num_queries)
-    if len(query_ids) == 0:
-        query_ids = [id for id in range(1, num_queries + 1) if id not in disabled_queries]
-    return _format_query_ids(query_ids)
-
-
-def _parse_selected_query_ids(selected_query_ids, num_queries):
-    query_ids = []
-    if selected_query_ids and selected_query_ids.strip():
-        for id_str in selected_query_ids.split(","):
-            id_int = int(id_str)
-            if id_int < 1 or id_int > num_queries:
-                raise ValueError(f"Invalid Query ID: {id_str}. Query ID must be between 1 and {num_queries}.")
-            query_ids.append(id_int)
-    return query_ids
-
-
-def _format_query_ids(query_ids):
-    return [f"Q{query_id}" for query_id in query_ids]
 
 
 def _reject_duplicate_keys(pairs):

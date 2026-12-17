@@ -98,14 +98,18 @@ def test_drop_results_schema_removes_managed_tables_first():
 
 def test_finalize_ctas_results_prepares_and_normalizes_output(tmp_path):
     source_dir = tmp_path / "benchmark_results"
-    query_dir = source_dir / "q1"
-    query_dir.mkdir(parents=True)
-    (query_dir / ".prestoSchema").write_text("{}")
-    pd.DataFrame({"c1": [2, 1]}).to_parquet(query_dir / "part-00000.parquet", index=False)
+    for name in ("q1", "q23a", "q23a_iteration_2"):
+        query_dir = source_dir / name
+        query_dir.mkdir(parents=True)
+        (query_dir / ".prestoSchema").write_text("{}")
+        pd.DataFrame({"c1": [2, 1]}).to_parquet(query_dir / "part-00000.parquet", index=False)
 
     output_dir = tmp_path / "query_results"
-    outputs = finalize_ctas_results(source_dir, output_dir, {"Q1": "SELECT value FROM source ORDER BY value"})
+    sql = "SELECT value FROM source ORDER BY value"
+    outputs = finalize_ctas_results(source_dir, output_dir, {"Q1": sql, "Q23A": sql})
 
-    assert outputs == [output_dir / "q1.parquet"]
-    assert pd.read_parquet(outputs[0])["c1"].tolist() == [1, 2]
-    assert not query_dir.exists()
+    assert outputs == [output_dir / "q1.parquet", output_dir / "q23a.parquet"]
+    for output in outputs:
+        assert pd.read_parquet(output)["c1"].tolist() == [1, 2]
+        assert not (source_dir / output.stem).exists()
+    assert (source_dir / "q23a_iteration_2").is_dir()
