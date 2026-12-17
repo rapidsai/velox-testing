@@ -20,10 +20,10 @@ This script runs integration tests for the specified type of benchmark.
 OPTIONS:
     -h, --help                       Show this help message.
     -b, --benchmark-type             Type of benchmark to run tests for. Only "tpch" and "tpcds" are currently supported.
-    -q, --queries                    Set of benchmark queries to run. This should be a comma separate list of query numbers.
+    -q, --queries                    Comma-separated query IDs to run (e.g. "1,14b,23a" for TPC-DS).
                                      By default, all benchmark queries are run.
     --queries-file                   Path to a custom JSON file containing query definitions. When specified, queries
-                                     are loaded from this file instead of the default queries_best.json.
+                                     are loaded from this file instead of the default queries.json.
     -k, --keep-tables                If this argument is specified, created benchmark tables will not be dropped.
     -H, --hostname                   Hostname of the Presto coordinator.
     -p, --port                       Port number of the Presto coordinator.

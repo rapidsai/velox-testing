@@ -1,10 +1,9 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Convert temporary distributed CTAS tables into canonical qN.parquet files."""
+"""Convert temporary distributed CTAS tables into canonical query result files."""
 
 import os
-import re
 import shutil
 from pathlib import Path
 
@@ -13,13 +12,14 @@ import pyarrow.parquet as pq
 import sqlglot
 from sqlglot import exp
 
+from common.testing.query_ids import RESULT_QUERY_ID, result_id_sort_key
 from common.testing.result_comparison import get_orderby_sort_spec, restore_orderby
 
 
 def _query_directories(source_dir: Path) -> list[Path]:
     return sorted(
-        (path for path in source_dir.iterdir() if path.is_dir() and re.fullmatch(r"q\d+", path.name)),
-        key=lambda path: int(path.name[1:]),
+        (path for path in source_dir.iterdir() if path.is_dir() and RESULT_QUERY_ID.fullmatch(path.name)),
+        key=lambda path: result_id_sort_key(path.name),
     )
 
 
@@ -75,7 +75,7 @@ def normalize_ctas_results(
     output_dir: Path,
     queries: dict[str, str],
 ) -> list[Path]:
-    """Convert each committed qN CTAS table into one canonical Parquet file."""
+    """Convert each committed query CTAS table into one canonical Parquet file."""
     query_dirs = _query_directories(source_dir)
     if not query_dirs:
         raise ValueError(f"No committed CTAS result tables found in {source_dir}")

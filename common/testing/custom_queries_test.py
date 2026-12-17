@@ -8,6 +8,7 @@ import json
 import pytest
 
 from common.testing.conftest import _get_custom_query_ids, pytest_generate_tests
+from common.testing.test_utils import get_queries
 
 # Deliberately not in sorted order and not of the form Q<number>.
 QUERIES = {"G00002": "SELECT 2", "T01": "SELECT 1", "G00001": "SELECT '{x}'", "S7": "SELECT 7", "q-5": "SELECT 5"}
@@ -100,9 +101,9 @@ def test_generate_tests_parametrizes_custom_query_id(queries_file):
     assert metafunc.parametrized == {"custom_query_id": ["S7", "T01"]}
 
 
-@pytest.mark.parametrize("benchmark_type, num_queries", [("tpch", 22), ("tpcds", 99)])
-def test_generate_tests_keeps_tpc_query_ids(queries_file, benchmark_type, num_queries):
+@pytest.mark.parametrize("benchmark_type", ["tpch", "tpcds"])
+def test_generate_tests_keeps_tpc_query_ids(queries_file, benchmark_type):
     """A queries file never changes the IDs of the TPC benchmark types."""
     metafunc = _Metafunc(f"{benchmark_type}_query_id", {"--queries-file": queries_file})
     pytest_generate_tests(metafunc)
-    assert metafunc.parametrized == {f"{benchmark_type}_query_id": [f"Q{i}" for i in range(1, num_queries + 1)]}
+    assert metafunc.parametrized == {f"{benchmark_type}_query_id": list(get_queries(benchmark_type))}

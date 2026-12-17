@@ -11,7 +11,6 @@ with the integration test path so that both paths use identical semantics.
 
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -20,6 +19,7 @@ import pandas as pd
 # Allow importing from the repo root (common/testing/result_comparison)
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
+from common.testing.query_ids import RESULT_QUERY_ID, result_id_sort_key, select_query_ids
 from common.testing.result_comparison import ValidationStatus, validate_query_result
 from common.testing.test_utils import get_queries
 
@@ -33,15 +33,17 @@ def validate(
     expected_dir: Path,
     queries: dict[str, str],
     query_numbers: list[int] | None = None,
+    *,
+    query_ids: list[str] | None = None,
 ) -> dict:
     """Run validation and return a results dict.
 
     Args:
-        results_dir:    Directory containing qN.parquet files.
+        results_dir:    Directory containing result files such as q1.parquet or q23a.parquet.
         expected_dir:   Directory containing expected parquet files.
         queries:        Dict mapping query IDs (e.g. "Q1") to SQL strings.
-        query_numbers:  Optional list of query numbers to validate.  When provided,
-                        only those queries are checked.
+        query_numbers:  Legacy filter for numeric query IDs.
+        query_ids:      Optional list of canonical query IDs to validate (e.g. "Q23A").
 
     Returns a dict with keys:
       overall_status: "passed" | "failed" | "expected-failure" | "not-validated"
@@ -50,31 +52,33 @@ def validate(
     query_results: dict[str, dict] = {}
     passed = failed = not_validated = expected_failures = 0
 
-    if query_numbers is not None:
-        result_files = [results_dir / f"q{q_num}.parquet" for q_num in query_numbers]
+    if query_ids is None and query_numbers is not None:
+        query_ids = [f"Q{number}" for number in query_numbers]
+    if query_ids is not None:
+        result_files = [results_dir / f"{query_id.lower()}.parquet" for query_id in query_ids]
         result_files = [path for path in result_files if path.exists()]
     else:
-        result_files = [path for path in results_dir.iterdir() if re.fullmatch(r"q\d+\.parquet", path.name)]
+        result_files = [
+            path for path in results_dir.glob("*.parquet") if path.is_file() and RESULT_QUERY_ID.fullmatch(path.stem)
+        ]
 
     if not result_files:
         print(f"No result Parquet files found in {results_dir}", file=sys.stderr)
         return {"overall_status": "not-validated", "queries": {}}
 
-    for result_file in sorted(result_files, key=lambda path: int(path.stem.lstrip("q"))):
+    for result_file in sorted(result_files, key=lambda path: result_id_sort_key(path.stem)):
         query_id = result_file.stem
-        q_num = int(query_id.lstrip("q"))
+        number, suffix = result_id_sort_key(query_id)
 
-        # Accepted naming conventions for expected files (tried in order):
-        #   q01.parquet  (q-prefixed, zero-padded)
-        #   q1.parquet   (q-prefixed, no zero-padding)
-        #   01.parquet   (zero-padded, no prefix)
+        # Accept padded and unpadded reference names, always keeping any suffix.
+        expected_names = (
+            f"q{number:02d}{suffix}.parquet",
+            f"q{number}{suffix}.parquet",
+            f"{number:02d}{suffix}.parquet",
+        )
         expected_file = next(
-            (
-                expected_dir / name
-                for name in (f"q{q_num:02d}.parquet", f"q{q_num}.parquet", f"{q_num:02d}.parquet")
-                if (expected_dir / name).exists()
-            ),
-            expected_dir / f"q{q_num:02d}.parquet",  # fallback for the "not found" message
+            (expected_dir / name for name in expected_names if (expected_dir / name).exists()),
+            expected_dir / expected_names[0],  # fallback for the "not found" message
         )
 
         if not expected_file.exists():
@@ -175,7 +179,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--queries",
         default=None,
-        help="Comma-separated list of query numbers to validate (e.g. '1,6,14'). "
+        help="Comma-separated list of query IDs to validate (e.g. '1,14b,Q23A'). "
         "When omitted, all result files in results_dir are validated.",
     )
     return parser.parse_args()
@@ -214,9 +218,9 @@ if __name__ == "__main__":
     # Load canonical SQL queries for the benchmark type
     queries = get_queries(args.benchmark_type)
 
-    query_numbers = [int(q.strip()) for q in args.queries.split(",")] if args.queries else None
+    query_ids = select_query_ids(queries, args.queries) if args.queries else None
 
-    results = validate(results_dir, expected_dir, queries, query_numbers=query_numbers)
+    results = validate(results_dir, expected_dir, queries, query_ids=query_ids)
 
     # Write validation_results.json next to the query_results/ dir
     output_path.write_text(json.dumps(results, indent=2))
